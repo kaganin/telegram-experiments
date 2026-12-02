@@ -1,0 +1,1951 @@
+diff --git a/submodules/SemanticStatusNode/Sources/SemanticStatusNodeSecretTimeoutContext.swift b/submodules/SemanticStatusNode/Sources/SemanticStatusNodeSecretTimeoutContext.swift
+index 103cb5a5ca..aff45b6753 100644
+--- a/submodules/SemanticStatusNode/Sources/SemanticStatusNodeSecretTimeoutContext.swift
++++ b/submodules/SemanticStatusNode/Sources/SemanticStatusNodeSecretTimeoutContext.swift
+@@ -57,10 +57,19 @@ final class SemanticStatusNodeSecretTimeoutContext: SemanticStatusNodeStateConte
+                 pathDiameter = diameter - lineWidth - 2.5 * 2.0
+             }
+             
+-            let path = UIBezierPath(arcCenter: CGPoint(x: diameter / 2.0, y: diameter / 2.0), radius: pathDiameter / 2.0, startAngle: startAngle, endAngle: endAngle, clockwise: true)
+-            path.lineWidth = lineWidth
+-            path.lineCapStyle = .round
+-            path.stroke()
++            let path: UIBezierPath?
++            if progress <= 0.0005 {
++                path = UIBezierPath(arcCenter: CGPoint(x: diameter / 2.0, y: diameter / 2.0), radius: pathDiameter / 2.0, startAngle: endAngle, endAngle: endAngle + 2.0 * CGFloat.pi, clockwise: true)
++            } else if progress < 0.9995 {
++                path = UIBezierPath(arcCenter: CGPoint(x: diameter / 2.0, y: diameter / 2.0), radius: pathDiameter / 2.0, startAngle: startAngle, endAngle: endAngle, clockwise: true)
++            } else {
++                path = nil
++            }
++            if let path {
++                path.lineWidth = lineWidth
++                path.lineCapStyle = .round
++                path.stroke()
++            }
+             
+             if let iconImage = self.iconImage {
+                 context.saveGState()
+@@ -87,6 +96,7 @@ final class SemanticStatusNodeSecretTimeoutContext: SemanticStatusNodeStateConte
+     var position: Double
+     var duration: Double
+     var generationTimestamp: Double
++    private var maxResolvedValue: CGFloat = 0.0
+     
+     let appearance: SemanticStatusNodeState.ProgressAppearance?
+     fileprivate var particles: [ContentParticle] = []
+@@ -118,10 +128,17 @@ final class SemanticStatusNodeSecretTimeoutContext: SemanticStatusNodeStateConte
+     
+     func drawingState(transitionFraction: CGFloat) -> SemanticStatusNodeStateDrawingState {
+         let timestamp = CACurrentMediaTime()
+-        let position = self.position + (timestamp - self.generationTimestamp)
+         let resolvedValue: CGFloat
+         if self.duration > 0.0 {
+-            resolvedValue = position / self.duration
++            let effectivePosition: Double
++            if self.position > 0.0001 && self.generationTimestamp > 0.0 {
++                effectivePosition = self.position + max(0.0, timestamp - self.generationTimestamp)
++            } else {
++                effectivePosition = self.position
++            }
++            let candidate = max(0.0, min(1.0, CGFloat(effectivePosition / self.duration)))
++            self.maxResolvedValue = max(self.maxResolvedValue, candidate)
++            resolvedValue = self.maxResolvedValue
+         } else {
+             resolvedValue = 0.0
+         }
+@@ -170,18 +187,20 @@ final class SemanticStatusNodeSecretTimeoutContext: SemanticStatusNodeStateConte
+             self.particles.remove(at: i)
+         }
+         
+-        let newParticleCount = 1
+-        for _ in 0 ..< newParticleCount {
+-            let degrees: CGFloat = CGFloat(arc4random_uniform(140)) - 70.0
+-            let angle: CGFloat = degrees * CGFloat.pi / 180.0
+-            
+-            let direction = CGPoint(x: v.x * cos(angle) - v.y * sin(angle), y: v.x * sin(angle) + v.y * cos(angle))
+-            let velocity = (20.0 + (CGFloat(arc4random()) / CGFloat(UINT32_MAX)) * 4.0) * 0.5
+-            
+-            let lifetime = Double(0.4 + CGFloat(arc4random_uniform(100)) * 0.01)
+-            
+-            let particle = ContentParticle(position: c, direction: direction, velocity: velocity, alpha: 1.0, lifetime: lifetime, beginTime: timestamp)
+-            self.particles.append(particle)
++        if resolvedValue > 0.0005 && resolvedValue < 0.9995 {
++            let newParticleCount = 1
++            for _ in 0 ..< newParticleCount {
++                let degrees: CGFloat = CGFloat(arc4random_uniform(140)) - 70.0
++                let angle: CGFloat = degrees * CGFloat.pi / 180.0
++                
++                let direction = CGPoint(x: v.x * cos(angle) - v.y * sin(angle), y: v.x * sin(angle) + v.y * cos(angle))
++                let velocity = (20.0 + (CGFloat(arc4random()) / CGFloat(UINT32_MAX)) * 4.0) * 0.5
++                
++                let lifetime = Double(0.4 + CGFloat(arc4random_uniform(100)) * 0.01)
++                
++                let particle = ContentParticle(position: c, direction: direction, velocity: velocity, alpha: 1.0, lifetime: lifetime, beginTime: timestamp)
++                self.particles.append(particle)
++            }
+         }
+         
+         return DrawingState(transitionFraction: transitionFraction, value: resolvedValue, appearance: self.appearance, iconImage: self.iconImage, particles: self.particles)
+diff --git a/submodules/TelegramUI/Components/AudioWaveformComponent/Sources/AudioWaveformComponent.swift b/submodules/TelegramUI/Components/AudioWaveformComponent/Sources/AudioWaveformComponent.swift
+index 20fe78ac50..cfed75a06b 100644
+--- a/submodules/TelegramUI/Components/AudioWaveformComponent/Sources/AudioWaveformComponent.swift
++++ b/submodules/TelegramUI/Components/AudioWaveformComponent/Sources/AudioWaveformComponent.swift
+@@ -211,7 +211,17 @@ public final class AudioWaveformComponent: Component {
+         private var playbackStatusAnimator: ConstantDisplayLinkAnimator?
+         
+         private var sparksView: SparksView?
++        private static let viewOnceLTRMode: Int = {
++            if let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--ember-wave-ltr=") }),
++               let val = Int(arg.replacingOccurrences(of: "--ember-wave-ltr=", with: "")) {
++                return val
++            }
++            return 0
++        }()
++
+         private var progress: CGFloat = 0.0
++        private var remainingTime: Double = .greatestFiniteMagnitude
++        private var elapsedPlaybackTime: Double = 0.0
+         private var lastHeight: CGFloat = 0.0
+         
+         private var revealProgress: CGFloat = 1.0
+@@ -411,10 +421,12 @@ public final class AudioWaveformComponent: Component {
+                     sparksView = current
+                 } else {
+                     sparksView = SparksView()
++                    sparksView.isUserInteractionEnabled = false
++                    sparksView.clipsToBounds = false
+                     self.addSubview(sparksView)
+                     self.sparksView = sparksView
+                 }
+-                sparksView.frame = CGRect(origin: .zero, size: size).insetBy(dx: -10.0, dy: -15.0)
++                sparksView.frame = CGRect(x: -18.0, y: -32.0, width: size.width + 36.0, height: size.height + 44.0)
+             } else if let sparksView = self.sparksView {
+                 self.sparksView = nil
+                 sparksView.removeFromSuperview()
+@@ -438,13 +450,32 @@ public final class AudioWaveformComponent: Component {
+                 if needsAnimation {
+                     self.playbackStatusAnimator = ConstantDisplayLinkAnimator(update: { [weak self] in
+                         if let self, let component = self.component, let sparksView = self.sparksView {
+-                            sparksView.update(position: CGPoint(x: 10.0 + (sparksView.bounds.width - 20.0) * self.progress, y: sparksView.bounds.height / 2.0 + 8.0), sampleHeight: self.lastHeight, color: component.foregroundColor)
++                            let tipX = 18.0 + self.bounds.width * self.progress
++                            let baseY: CGFloat
++                            switch component.style {
++                            case .bottom:
++                                baseY = 32.0 + self.bounds.height
++                            case .middle:
++                                baseY = 32.0 + self.bounds.height * 0.5 + max(self.lastHeight, 4.0) * 0.5
++                            }
++                            let ltrMode = Self.viewOnceLTRMode
++                            let isLTR = component.isViewOnceMessage && ltrMode > 0
++                            let canSpawn = !(self.elapsedPlaybackTime > 0.25 && self.remainingTime < 0.18) && (!isLTR || self.elapsedPlaybackTime > 0.0001)
++                            sparksView.update(position: CGPoint(x: tipX, y: baseY), sampleHeight: self.lastHeight, color: component.foregroundColor, allowSpawning: canSpawn, trailLeft: isLTR)
++                            if self.elapsedPlaybackTime > 0.25 && self.remainingTime < 0.14 {
++                                let tailAlpha = CGFloat(max(0.0, min(1.0, (self.remainingTime - 0.04) / 0.10)))
++                                sparksView.alpha = tailAlpha
++                                if tailAlpha <= 0.001 {
++                                    sparksView.clearImmediately()
++                                }
++                            }
+                         }
+                         self?.setNeedsDisplay()
+                     })
+                     self.playbackStatusAnimator?.isPaused = false
+                     
+                     if let sparksView = self.sparksView {
++                        sparksView.isHidden = false
+                         sparksView.alpha = 1.0
+                         sparksView.layer.animateAlpha(from: 0.0, to: 1.0, duration: 0.2)
+                     }
+@@ -453,8 +484,14 @@ public final class AudioWaveformComponent: Component {
+                     self.playbackStatusAnimator = nil
+                     
+                     if let sparksView = self.sparksView {
+-                        sparksView.alpha = 0.0
+-                        sparksView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2)
++                        let isLTR = Self.viewOnceLTRMode > 0
++                        let finishedViewOnce = self.component?.isViewOnceMessage == true && (isLTR ? self.progress >= 0.95 : self.progress <= 0.05)
++                        if finishedViewOnce {
++                            sparksView.clearImmediately()
++                        } else {
++                            sparksView.alpha = 0.0
++                            sparksView.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.2)
++                        }
+                     }
+                 }
+             }
+@@ -498,11 +535,11 @@ public final class AudioWaveformComponent: Component {
+                     playbackProgress = progress
+                 } else if let statusValue = self.playbackStatus {
+                     let actualTimestamp: Double
+-                    if statusValue.generationTimestamp.isZero || !isPlaying {
++                    if statusValue.generationTimestamp.isZero || !isPlaying || (component.isViewOnceMessage && timestamp <= 0.0001) {
+                         actualTimestamp = timestamp
+                     } else {
+                         let currentTimestamp = CACurrentMediaTime()
+-                        actualTimestamp = timestamp + (currentTimestamp - statusValue.generationTimestamp) * statusValue.baseRate
++                        actualTimestamp = timestamp + max(0.0, currentTimestamp - statusValue.generationTimestamp) * statusValue.baseRate
+                     }
+                     var progress = CGFloat(actualTimestamp / duration)
+                     if progress.isNaN || !progress.isFinite {
+@@ -510,13 +547,21 @@ public final class AudioWaveformComponent: Component {
+                     }
+                     progress = max(0.0, min(1.0, progress))
+                     playbackProgress = progress
++                    self.elapsedPlaybackTime = max(0.0, actualTimestamp)
++                    self.remainingTime = max(0.0, duration - actualTimestamp)
+                 } else {
+                     playbackProgress = 0.0
++                    self.elapsedPlaybackTime = 0.0
++                    self.remainingTime = .greatestFiniteMagnitude
+                 }
+             } else {
+                 playbackProgress = 0.0
++                self.elapsedPlaybackTime = 0.0
++                self.remainingTime = .greatestFiniteMagnitude
+             }
+-            if component.isViewOnceMessage {
++            let ltrMode = Self.viewOnceLTRMode
++            let isViewOnceLTR = component.isViewOnceMessage && ltrMode > 0
++            if component.isViewOnceMessage && !isViewOnceLTR {
+                 playbackProgress = 1.0 - playbackProgress
+             }
+             self.progress = playbackProgress
+@@ -583,7 +628,16 @@ public final class AudioWaveformComponent: Component {
+                     }
+                     
+                     let colorMixFraction: CGFloat
+-                    if startFraction < playbackProgress {
++                    if isViewOnceLTR {
++                        if nextStartFraction > playbackProgress {
++                            colorMixFraction = max(0.0, min(1.0, (nextStartFraction - playbackProgress) / (nextStartFraction - startFraction)))
++                            if startFraction <= playbackProgress || lastHeight == 0.0 {
++                                lastHeight = sampleHeight
++                            }
++                        } else {
++                            colorMixFraction = 0.0
++                        }
++                    } else if startFraction < playbackProgress {
+                         colorMixFraction = max(0.0, min(1.0, (playbackProgress - startFraction) / (nextStartFraction - startFraction)))
+                         lastHeight = sampleHeight
+                     } else {
+@@ -601,14 +655,37 @@ public final class AudioWaveformComponent: Component {
+                         gravityMultiplierY = 0.5
+                     }
+                     
++                    var activeForegroundColor = component.foregroundColor
++                    if component.isViewOnceMessage && isPlaying && playbackProgress > 0.005 && playbackProgress < 0.995 && colorMixFraction > 0.0 {
++                        let barStep = 1.0 / CGFloat(max(numSamples, 1))
++                        let distFromFront = isViewOnceLTR ? (nextStartFraction - playbackProgress) : (playbackProgress - startFraction)
++                        if distFromFront >= 0.0 && distFromFront < barStep * 2.6 {
++                            let heat = max(0.0, min(1.0, 1.0 - distFromFront / (barStep * 2.6)))
++                            let playfulOrange = UIColor(red: 1.0, green: 0.44, blue: 0.06, alpha: 1.0)
++                            let sunnyYellow = UIColor(red: 1.0, green: 0.86, blue: 0.20, alpha: 1.0)
++                            if heat > 0.55 {
++                                let coreT = (heat - 0.55) / 0.45
++                                activeForegroundColor = playfulOrange.mixedWith(sunnyYellow, alpha: coreT)
++                            } else {
++                                let rimT = heat / 0.55
++                                activeForegroundColor = component.foregroundColor.mixedWith(playfulOrange, alpha: rimT)
++                            }
++                        }
++                    }
++                    
+                     if component.backgroundColor.alpha > 0.0 {
+                         var backgroundColor = component.backgroundColor
+                         if component.isViewOnceMessage {
+-                            backgroundColor = component.foregroundColor.withMultipliedAlpha(0.0)
++                            if isViewOnceLTR && ltrMode == 2 {
++                                // Subtle charred/consumed silhouette behind the flame front
++                                backgroundColor = component.foregroundColor.withMultipliedAlpha(0.18)
++                            } else {
++                                backgroundColor = activeForegroundColor.withMultipliedAlpha(0.0)
++                            }
+                         }
+-                        context.setFillColor(backgroundColor.mixedWith(component.foregroundColor, alpha: colorMixFraction).cgColor)
++                        context.setFillColor(backgroundColor.mixedWith(activeForegroundColor, alpha: colorMixFraction).cgColor)
+                     } else {
+-                        context.setFillColor(component.foregroundColor.cgColor)
++                        context.setFillColor(activeForegroundColor.cgColor)
+                     }
+                     context.setBlendMode(.copy)
+                     
+@@ -644,31 +721,43 @@ public final class AudioWaveformComponent: Component {
+ 
+ private struct ContentParticle {
+     var position: CGPoint
+-    var direction: CGPoint
+-    var velocity: CGFloat
+-    var alpha: CGFloat
++    var vx: CGFloat
++    var vy: CGFloat
++    var baseRadius: CGFloat
++    var swayAmplitude: CGFloat
++    var swayPhase: CGFloat
++    var colorIndex: Int
++    var progress: CGFloat
+     var lifetime: Double
+     var beginTime: Double
+-    
+-    init(position: CGPoint, direction: CGPoint, velocity: CGFloat, alpha: CGFloat, lifetime: Double, beginTime: Double) {
+-        self.position = position
+-        self.direction = direction
+-        self.velocity = velocity
+-        self.alpha = alpha
+-        self.lifetime = lifetime
+-        self.beginTime = beginTime
+-    }
+ }
+ 
+ private class SparksView: UIView {
++    private static let dropletColors: [UIColor] = [
++        UIColor(red: 1.00, green: 0.87, blue: 0.22, alpha: 1.0), // sunny yellow
++        UIColor(red: 1.00, green: 0.54, blue: 0.06, alpha: 1.0), // punchy tangerine
++        UIColor(red: 1.00, green: 0.30, blue: 0.08, alpha: 1.0)  // vivid coral-orange
++    ]
+     private var particles: [ContentParticle] = []
+-    private var color: UIColor = .black
++    private var lastUpdateTime: CFTimeInterval = 0.0
++    private var frameCounter: Int = 0
+     
+     override init(frame: CGRect) {
+         super.init(frame: frame)
+         
+         self.backgroundColor = nil
+         self.isOpaque = false
++        self.isUserInteractionEnabled = false
++        self.clipsToBounds = false
++        self.layer.name = "AudioWaveformSparksLayer"
++    }
++
++    func clearImmediately() {
++        self.particles.removeAll()
++        self.layer.removeAllAnimations()
++        self.alpha = 0.0
++        self.isHidden = true
++        self.setNeedsDisplay()
+     }
+     
+     required public init?(coder: NSCoder) {
+@@ -678,33 +767,41 @@ private class SparksView: UIView {
+     private var presentationSampleHeight: CGFloat = 0.0
+     private var sampleHeight: CGFloat = 0.0
+     
+-    func update(position: CGPoint, sampleHeight: CGFloat, color: UIColor) {
+-        self.color = color
++    private static func randomUnit() -> CGFloat {
++        return CGFloat(arc4random_uniform(10_000)) / 10_000.0
++    }
+     
++    func update(position: CGPoint, sampleHeight: CGFloat, color: UIColor, allowSpawning: Bool = true, trailLeft: Bool = false) {
++        guard !UIAccessibility.isReduceMotionEnabled else {
++            if !self.particles.isEmpty {
++                self.particles.removeAll()
++                self.setNeedsDisplay()
++            }
++            return
++        }
++        
+         self.sampleHeight = sampleHeight
+-        self.presentationSampleHeight = self.presentationSampleHeight * 0.9 + self.sampleHeight * 0.1
++        self.presentationSampleHeight = self.presentationSampleHeight * 0.78 + max(sampleHeight, 4.0) * 0.22
+         
+-        let v = CGPoint(x: 1.0, y: 0.0)
+-        let c = CGPoint(x: position.x - 4.0, y: position.y + 1.0 - self.presentationSampleHeight * CGFloat(arc4random_uniform(100)) / 100.0)
+-
+         let timestamp = CACurrentMediaTime()
++        let rawDt = self.lastUpdateTime > 0 ? (timestamp - self.lastUpdateTime) : (1.0 / 60.0)
++        self.lastUpdateTime = timestamp
++        let dt = CGFloat(min(max(rawDt, 1.0 / 120.0), 1.0 / 24.0))
++        self.frameCounter &+= 1
+         
+-        let dt: CGFloat = 1.0 / 60.0
+         var removeIndices: [Int] = []
+         for i in 0 ..< self.particles.count {
+-            let currentTime = timestamp - self.particles[i].beginTime
+-            if currentTime > self.particles[i].lifetime {
++            let age = timestamp - self.particles[i].beginTime
++            if age >= self.particles[i].lifetime {
+                 removeIndices.append(i)
+             } else {
+-                let input: CGFloat = CGFloat(currentTime / self.particles[i].lifetime)
+-                let decelerated: CGFloat = (1.0 - (1.0 - input) * (1.0 - input))
+-                self.particles[i].alpha = 1.0 - decelerated
+-                
+-                var p = self.particles[i].position
+-                let d = self.particles[i].direction
+-                let v = self.particles[i].velocity
+-                p = CGPoint(x: p.x + d.x * v * dt, y: p.y + d.y * v * dt)
+-                self.particles[i].position = p
++                let t = CGFloat(age / self.particles[i].lifetime)
++                self.particles[i].progress = t
++                self.particles[i].vx *= (1.0 - 2.0 * dt)
++                self.particles[i].vy -= 18.0 * dt
++                let sway = sin(CGFloat(age) * 10.0 + self.particles[i].swayPhase) * self.particles[i].swayAmplitude
++                self.particles[i].position.x += (self.particles[i].vx + sway) * dt
++                self.particles[i].position.y += self.particles[i].vy * dt
+             }
+         }
+         
+@@ -712,18 +809,34 @@ private class SparksView: UIView {
+             self.particles.remove(at: i)
+         }
+         
+-        let newParticleCount = 3
+-        for _ in 0 ..< newParticleCount {
+-            let degrees: CGFloat = CGFloat(arc4random_uniform(100)) - 65.0
+-            let angle: CGFloat = degrees * CGFloat.pi / 180.0
+-            
+-            let direction = CGPoint(x: v.x * cos(angle) - v.y * sin(angle), y: v.x * sin(angle) + v.y * cos(angle))
+-            let velocity = (80.0 + (CGFloat(arc4random()) / CGFloat(UINT32_MAX)) * 4.0) * 0.5
+-            
+-            let lifetime = Double(0.65 + CGFloat(arc4random_uniform(100)) * 0.01)
+-            
+-            let particle = ContentParticle(position: c, direction: direction, velocity: velocity, alpha: 1.0, lifetime: lifetime, beginTime: timestamp)
+-            self.particles.append(particle)
++        // Spawn lively playful flame droplets at 75% density (3 of every 4 frames, max 36)
++        if allowSpawning && self.frameCounter % 4 != 0 {
++            let barHeight = max(self.presentationSampleHeight, 5.0)
++            let spawnCount = barHeight > 11.0 ? 2 : 1
++            let trailSign: CGFloat = trailLeft ? -1.0 : 1.0
++            for _ in 0 ..< spawnCount {
++                let spawnPos = CGPoint(
++                    x: position.x + trailSign * (-1.0 + (Self.randomUnit() - 0.35) * 7.5),
++                    y: position.y - barHeight * (0.15 + Self.randomUnit() * 0.85)
++                )
++                let particle = ContentParticle(
++                    position: spawnPos,
++                    vx: trailSign * (5.0 + Self.randomUnit() * 26.0),
++                    vy: -(26.0 + Self.randomUnit() * 34.0),
++                    baseRadius: 0.65 + Self.randomUnit() * 0.55,
++                    swayAmplitude: 8.0 + Self.randomUnit() * 10.0,
++                    swayPhase: Self.randomUnit() * CGFloat.pi * 2.0,
++                    colorIndex: Int(arc4random_uniform(UInt32(Self.dropletColors.count))),
++                    progress: 0.0,
++                    lifetime: Double(0.34 + Self.randomUnit() * 0.22),
++                    beginTime: timestamp
++                )
++                self.particles.append(particle)
++            }
++        }
++        
++        if self.particles.count > 36 {
++            self.particles.removeFirst(self.particles.count - 36)
+         }
+         
+         self.setNeedsDisplay()
+@@ -734,12 +847,28 @@ private class SparksView: UIView {
+             return
+         }
+         
+-        context.setFillColor(self.color.cgColor)
+-        
++        // Playful airy flame droplets popping cleanly off the glowing waveform tip
+         for particle in self.particles {
+-            let size: CGFloat = 1.4
+-            context.setAlpha(particle.alpha * 1.0)
+-            context.fillEllipse(in: CGRect(origin: CGPoint(x: particle.position.x - size / 2.0, y: particle.position.y - size / 2.0), size: CGSize(width: size, height: size)))
++            let t = particle.progress
++            let scale: CGFloat
++            if t < 0.16 {
++                let k = t / 0.16
++                scale = 0.35 + 0.80 * (1.0 - (1.0 - k) * (1.0 - k))
++            } else {
++                let k = (t - 0.16) / 0.84
++                scale = max(0.0, 1.15 * (1.0 - k * k))
++            }
++            let r = particle.baseRadius * scale
++            if r < 0.30 { continue }
++            let baseColor = Self.dropletColors[particle.colorIndex % Self.dropletColors.count]
++            context.setFillColor(baseColor.cgColor)
++            let dropRect = CGRect(
++                x: particle.position.x - r,
++                y: particle.position.y - r * 1.12,
++                width: r * 2.0,
++                height: r * 2.24
++            )
++            context.fillEllipse(in: dropRect)
+         }
+     }
+ }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageActionBubbleContentNode/Sources/ChatMessageActionBubbleContentNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageActionBubbleContentNode/Sources/ChatMessageActionBubbleContentNode.swift
+index 22268a4c83..47d98985c7 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageActionBubbleContentNode/Sources/ChatMessageActionBubbleContentNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageActionBubbleContentNode/Sources/ChatMessageActionBubbleContentNode.swift
+@@ -507,6 +507,10 @@ public class ChatMessageActionBubbleContentNode: ChatMessageBubbleContentNode {
+                 } else {
+                     backgroundSize.width += 8.0 + 8.0
+                     backgroundSize.height += 4.0
++                    if item.message.media.contains(where: { $0 is TelegramMediaExpiredContent }) {
++                        // Match the vertical gap between the Today date capsule and the first bubble (~9.3pt).
++                        contentOuterInsets = UIEdgeInsets(top: 5.5, left: 0.0, bottom: 0.0, right: 0.0)
++                    }
+                 }
+                 
+                 var hasBuyStarsButton = false
+@@ -640,7 +644,7 @@ public class ChatMessageActionBubbleContentNode: ChatMessageBubbleContentNode {
+                                     titleNode.bounds = CGRect(origin: CGPoint(), size: titleFrame.size)
+                                 }
+                             } else {
+-                                labelFrame = CGRect(origin: CGPoint(x: floorToScreenPixels((boundingWidth - labelLayout.size.width) / 2.0) - 1.0, y: image != nil ? 2.0 : floorToScreenPixels((backgroundSize.height - labelLayout.size.height) / 2.0) - 1.0), size: labelLayout.size)
++                                labelFrame = CGRect(origin: CGPoint(x: floorToScreenPixels((boundingWidth - labelLayout.size.width) / 2.0) - 1.0, y: contentOuterInsets.top + (image != nil ? 2.0 : floorToScreenPixels((backgroundSize.height - labelLayout.size.height) / 2.0) - 1.0)), size: labelLayout.size)
+                                 contentFrame = labelFrame
+                             }
+                             
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+index 50540f7afe..fe544bec73 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift
+@@ -1239,6 +1239,41 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+     
+     override public func animateRemoved(_ currentTimestamp: Double, duration: Double) {
+         super.animateRemoved(currentTimestamp, duration: duration)
++
++        if let item = self.item, item.message.media.contains(where: { $0 is TelegramMediaExpiredContent }) {
++            if self.alpha <= 0.05 {
++                self.alpha = 0.0
++                return
++            }
++            self.allowsGroupOpacity = true
++            self.layer.animateAlpha(
++                from: self.alpha,
++                to: 0.0,
++                duration: min(duration, 0.13),
++                timingFunction: CAMediaTimingFunctionName.easeOut.rawValue,
++                removeOnCompletion: false,
++                completion: { [weak self] _ in
++                    self?.allowsGroupOpacity = false
++                }
++            )
++            let slideDelta: CGPoint
++            if let superview = self.view.superview, let referenceView = self.view.window {
++                let p0 = superview.convert(CGPoint.zero, from: referenceView)
++                let pDown = superview.convert(CGPoint(x: 0.0, y: 12.0), from: referenceView)
++                slideDelta = CGPoint(x: pDown.x - p0.x, y: pDown.y - p0.y)
++            } else {
++                slideDelta = CGPoint(x: 0.0, y: item.controllerInteraction.chatIsRotated ? -12.0 : 12.0)
++            }
++            self.layer.animatePosition(
++                from: .zero,
++                to: slideDelta,
++                duration: min(duration, 0.16),
++                timingFunction: CAMediaTimingFunctionName.easeOut.rawValue,
++                removeOnCompletion: false,
++                additive: true
++            )
++            return
++        }
+         
+         self.allowsGroupOpacity = true
+         self.layer.animateAlpha(from: 1.0, to: 0.0, duration: 0.15, removeOnCompletion: false, completion: { [weak self] _ in
+@@ -8776,7 +8811,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
+                         }
+                     }
+                     
+-                    let sourceLocalFrame = sourceView.convert(sourceView.bounds, to: subview)
++                    let sourceLocalFrame = sourceView.convertAcrossWindows(sourceView.bounds, to: subview)
+                     for sourceSubview in sourceView.subviews {
+                         sourceSubview.drawHierarchy(in: CGRect(origin: sourceLocalFrame.origin, size: sourceSubview.bounds.size), afterScreenUpdates: false)
+                     }
+diff --git a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+index 7f64f67d76..76215fa60b 100644
+--- a/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
++++ b/submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift
+@@ -207,6 +207,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+     private var streamingCacheStatusFrame: CGRect?
+     private var fileIconImage: UIImage?
+     private var viewOnceIconImage: UIImage?
++    private var hasStartedViewOncePlayback: Bool = false
+     
+     public var audioTranscriptionState: AudioTranscriptionButtonComponent.TranscriptionState = .collapsed
+     public var forcedAudioTranscriptionText: TranscribedText?
+@@ -1098,6 +1099,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                     
+                     return (fittedLayoutSize, { [weak self] synchronousLoads, animation, info in
+                         if let strongSelf = self {
++                            if strongSelf.message?.id != arguments.message.id {
++                                strongSelf.hasStartedViewOncePlayback = false
++                            }
+                             strongSelf.context = arguments.context
+                             strongSelf.presentationData = arguments.presentationData
+                             strongSelf.message = arguments.message
+@@ -1776,7 +1780,10 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+                         }
+                     }
+                 case .Local:
+-                    if isAudio  {
++                    if isViewOnceMessage && arguments.associatedData.isStandalone && self.hasStartedViewOncePlayback {
++                        let dur = max(Double(audioDuration ?? 1), 1.0)
++                        state = .secretTimeout(position: dur, duration: dur, generationTimestamp: 0.0, appearance: .init(inset: 1.0 + UIScreenPixel, lineWidth: 2.0 - UIScreenPixel))
++                    } else if isAudio  {
+                         state = .play
+                     } else if let fileIconImage = self.fileIconImage {
+                         state = .customIcon(fileIconImage)
+@@ -1793,8 +1800,9 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
+             case let .playbackStatus(playbackStatus):
+                 (self.waveformView?.componentView as? AudioWaveformComponent.View)?.enableScrubbing = !isViewOnceMessage
+                 
+-                if isViewOnceMessage && playbackStatus == .playing {
+-                    state = .secretTimeout(position: playbackState.position, duration: playbackState.duration, generationTimestamp: playbackState.generationTimestamp, appearance: .init(inset: 1.0 + UIScreenPixel, lineWidth: 2.0 - UIScreenPixel))
++                if isViewOnceMessage && (playbackStatus == .playing || (arguments.associatedData.isStandalone && self.hasStartedViewOncePlayback)) {
++                    self.hasStartedViewOncePlayback = true
++                    state = .secretTimeout(position: playbackState.position, duration: playbackState.duration, generationTimestamp: playbackStatus == .playing ? playbackState.generationTimestamp : 0.0, appearance: .init(inset: 1.0 + UIScreenPixel, lineWidth: 2.0 - UIScreenPixel))
+                     if incoming {
+                         self.consumableContentNode.isHidden = true
+                     }
+diff --git a/submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextControllerExtractedPresentationNode.swift b/submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextControllerExtractedPresentationNode.swift
+index 0560634413..9e908c8224 100644
+--- a/submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextControllerExtractedPresentationNode.swift
++++ b/submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextControllerExtractedPresentationNode.swift
+@@ -1467,7 +1467,10 @@ final class ContextControllerExtractedPresentationNode: ASDisplayNode, ContextCo
+                     }
+                     if extracted.centerVertically {
+                         if combinedActionsFrame.height.isZero {
+-                            contentFrame.origin.y = floorToScreenPixels((layout.size.height -  contentFrame.height) / 2.0)
++                            let keyboardHeight = layout.inputHeight ?? 0.0
++                            let visibleHeight = keyboardHeight > 0.0 ? max(200.0, layout.size.height - keyboardHeight) : layout.size.height
++                            let centerOffsetY: CGFloat = keyboardHeight > 0.0 ? 22.0 : 0.0
++                            contentFrame.origin.y = floorToScreenPixels((visibleHeight - contentFrame.height) / 2.0) + centerOffsetY
+                         } else if contentFrame.midX > layout.size.width / 2.0 {
+                             contentFrame.origin.x = layout.size.width - contentFrame.maxX
+                         }
+@@ -1669,7 +1672,10 @@ final class ContextControllerExtractedPresentationNode: ASDisplayNode, ContextCo
+                         var initialContentRect = contentRect
+                         initialContentRect.origin.y += extracted.initialAppearanceOffset.y
+ 
+-                        let fixedContentY = floorToScreenPixels((layout.size.height - contentHeight) / 2.0)
++                        let keyboardHeight = layout.inputHeight ?? 0.0
++                        let visibleHeight = keyboardHeight > 0.0 ? max(200.0, layout.size.height - keyboardHeight) : layout.size.height
++                        let centerOffsetY: CGFloat = keyboardHeight > 0.0 ? 22.0 : 0.0
++                        let fixedContentY = floorToScreenPixels((visibleHeight - contentHeight) / 2.0) + centerOffsetY
+                         animationInContentYDistance = fixedContentY - initialContentRect.minY
+                     } else if contentX + contentWidth > layout.size.width / 2.0, actionsSize.height > 0.0 {
+                         let fixedContentX = layout.size.width - (contentX + contentWidth)
+diff --git a/submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextSourceContainer.swift b/submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextSourceContainer.swift
+index d4265efbe8..1fd8bed43c 100644
+--- a/submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextSourceContainer.swift
++++ b/submodules/TelegramUI/Components/ContextControllerImpl/Sources/ContextSourceContainer.swift
+@@ -816,7 +816,8 @@ final class ContextSourceContainer: ASDisplayNode {
+                 if closeButtonView.superview == nil {
+                     self.view.addSubview(closeButtonView)
+                 }
+-                transition.updateFrame(view: closeButtonView, frame: CGRect(origin: CGPoint(x: floor((layout.size.width - closeButtonSize.width) * 0.5), y: layout.size.height - layout.intrinsicInsets.bottom - closeButtonSize.height - 10.0), size: closeButtonSize))
++                let bottomInset = max(layout.intrinsicInsets.bottom, (layout.inputHeight ?? 0.0) > 0.0 ? (layout.inputHeight ?? 0.0) + 6.0 : 0.0)
++                transition.updateFrame(view: closeButtonView, frame: CGRect(origin: CGPoint(x: floor((layout.size.width - closeButtonSize.width) * 0.5), y: layout.size.height - bottomInset - closeButtonSize.height - 10.0), size: closeButtonSize))
+             }
+         } else if let tabSelector = self.tabSelector {
+             self.tabSelector = nil
+diff --git a/submodules/TelegramUI/Components/DustEffect/Metal/VoiceEmberShaders.metal b/submodules/TelegramUI/Components/DustEffect/Metal/VoiceEmberShaders.metal
+new file mode 100644
+index 0000000000..3c778f1873
+--- /dev/null
++++ b/submodules/TelegramUI/Components/DustEffect/Metal/VoiceEmberShaders.metal
+@@ -0,0 +1,416 @@
++#include <metal_stdlib>
++using namespace metal;
++
++// Adapted from LiteralCut/CutEffect/CutShaders.metal (Ember Burn),
++// extended with tunable parameters and five propagation styles.
++struct EmberFrame {
++    float2 viewport;
++    float2 origin;
++    float2 size;
++    float elapsed;
++    float dark;
++
++    // Style & timing
++    int style;            // 0=CenterSeam, 1=CornerIgnition, 2=BottomUpBlaze, 3=EdgeCollapse, 4=FlashDetonation
++    int colorMode;        // 0=Adaptive, 1=BlueFlame, 2=WhiteGold, 3=Classic
++    float ignitionDelay;  // default 0.00
++    float burnDuration;   // default 1.05
++    float sparkLife;      // default 0.74
++    float smokeLife;      // default 0.84
++
++    // Burn front & glow
++    float seamWeight;     // default 0.77
++    float noiseScale;     // default 0.12
++    float organicAmount;  // default 0.20
++    float bandWidth;      // default 0.022
++    float coreWidth;      // default 0.008
++    float charStrength;   // default 0.42
++    float glowIntensity;  // default 0.98
++
++    // Particles
++    float riseSpeed;      // default 49.1
++    float spread;         // default 28.0
++    float swayAmplitude;  // default 10.6
++    float sparkSize;      // default 1.20
++    float smokeSize;      // default 4.0
++    float smokeOpacity;   // default 0.098
++
++    // Bubble accent color (sRGB 0..1) & playful burn origin
++    float accentR;
++    float accentG;
++    float accentB;
++    int burnOrigin;       // 0=BottomUp, 1=BottomRight, 2=TopLeft, 3=BottomLeft, 4=TopRight, 6=CircleFireCenter
++};
++
++struct EmberVertex {
++    float4 position [[position]];
++    float2 uv;
++    float4 color;
++    float crisp;
++};
++
++constant float2 emberQuad[6] = { {0,0}, {1,0}, {0,1}, {1,0}, {1,1}, {0,1} };
++
++static inline float hash21(float2 p) {
++    float3 p3 = fract(float3(p.x, p.y, p.x) * 0.1031);
++    p3 += dot(p3, p3.yzx + 33.33);
++    return fract((p3.x + p3.y) * p3.z);
++}
++
++static inline float valueNoise(float2 p) {
++    float2 i = floor(p);
++    float2 f = fract(p);
++    float2 u = f * f * (3.0 - 2.0 * f);
++    float a = hash21(i);
++    float b = hash21(i + float2(1.0, 0.0));
++    float c = hash21(i + float2(0.0, 1.0));
++    float d = hash21(i + float2(1.0, 1.0));
++    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
++}
++
++static inline float emberBurnThreshold(float2 uv, float2 localPos, float2 size, constant EmberFrame &f) {
++    float2 halfSize = size * 0.5;
++    float baseDist = 0.0;
++
++    if (f.style == 1) {
++        // Corner Ignition: bottom-right corner diagonal crawl across bubble
++        float aspect = max(size.x, 1.0) / max(size.y, 1.0);
++        float2 d = (uv - float2(0.96, 0.90)) * float2(aspect, 1.0);
++        float maxD = length(float2(0.96 * aspect, 0.90));
++        baseDist = clamp(length(d) / max(maxD, 0.001), 0.0, 1.0);
++    } else if (f.style == 2) {
++        // Bottom-Up Blaze: rises from bottom edge with undulating flame tongues
++        float tongues = 0.14 * sin(uv.x * 16.0 + 1.1) + 0.08 * cos(uv.x * 29.0);
++        baseDist = clamp((1.0 - uv.y) + tongues, 0.0, 1.0);
++    } else if (f.style == 3) {
++        // Edge-Inward Collapse: perimeter burns inward to the center
++        float2 edgeDist = min(uv, 1.0 - uv);
++        float normEdge = min(edgeDist.x * 2.0, edgeDist.y * 2.0);
++        baseDist = clamp(normEdge, 0.0, 1.0);
++    } else if (f.style == 4) {
++        // Flash Detonation: radial burst centered on the play button
++        float aspect = max(size.x, 1.0) / max(size.y, 1.0);
++        float2 d = (uv - float2(0.16, 0.50)) * float2(aspect, 1.0);
++        float maxD = length(float2(0.86 * aspect, 0.55));
++        baseDist = clamp(length(d) / max(maxD, 0.001), 0.0, 1.0);
++    } else if (f.style == 5) {
++        // Playful Telegram Fire: smooth bold dancing cartoon flame tongues with configurable origin
++        float x = uv.x;
++        float t = f.elapsed;
++        float aspect = max(size.x, 1.0) / max(size.y, 1.0);
++        if (f.burnOrigin == 6) {
++            // 6=CircleFireCenter: organic radial fireball blooming out of the 🔥 icon center
++            float2 centerUV = float2(min(0.35, 36.0 / max(size.x, 60.0)), 0.50);
++            float2 d = (uv - centerUV) * float2(aspect, 1.0);
++            float maxD = length(float2((1.0 - centerUV.x) * aspect, 0.52));
++            float rawDist = length(d) / max(maxD, 0.001);
++            float ang = atan2(d.y, d.x);
++            // Damp angular wave near r=0 so initial bloom is a soft fireball rather than a spiky asterisk
++            float waveAmp = smoothstep(0.03, 0.28, rawDist);
++            float wave = (0.046 * sin(ang * 5.0 + t * 5.2)
++                        + 0.022 * cos(ang * 9.0 - t * 6.8)
++                        + 0.011 * sin(ang * 13.0 + t * 8.4)) * waveAmp;
++            baseDist = clamp(rawDist + wave, 0.0, 1.0);
++        } else if (f.burnOrigin >= 1 && f.burnOrigin <= 4) {
++            // 1=BottomRight, 2=TopLeft, 3=BottomLeft, 4=TopRight: diagonal organic flame sweep from corner
++            float2 corner = (f.burnOrigin == 1) ? float2(0.98, 0.96)
++                          : (f.burnOrigin == 2) ? float2(0.02, 0.04)
++                          : (f.burnOrigin == 3) ? float2(0.02, 0.96)
++                                                : float2(0.98, 0.04);
++            float2 d = (uv - corner) * float2(aspect, 1.0);
++            float maxD = length(float2(0.98 * aspect, 0.96));
++            float rawDist = length(d) / max(maxD, 0.001);
++            float ang = atan2(d.y, d.x);
++            float waveAmp = smoothstep(0.02, 0.24, rawDist);
++            float wave = (0.048 * sin(ang * 7.0 + t * 5.0)
++                        + 0.024 * cos(ang * 13.0 - t * 6.8)
++                        + 0.012 * sin(ang * 19.0 + t * 8.2)) * waveAmp;
++            baseDist = clamp(rawDist + wave, 0.0, 1.0);
++        } else {
++            // 0=BottomUp: dancing campfire wave with a subtle left-hand lead beneath the 🔥 button
++            float wave = 0.068 * sin(x * 16.0 + t * 4.6)
++                       + 0.036 * sin(x * 29.0 - t * 6.4 + 1.3)
++                       + 0.016 * cos(x * 44.0 + t * 8.2);
++            float arch = 0.045 * (1.0 - pow(abs(x - 0.5) * 2.0, 1.5));
++            float leftLead = 0.095 * x;
++            baseDist = clamp((1.0 - uv.y) * 0.90 + leftLead + wave - arch, 0.0, 1.0);
++        }
++    } else {
++        // 0: Center Seam (original Notes Paper Cut Ember)
++        float distFromSeam = abs(localPos.y);
++        float maxHalfH = max(halfSize.y, 4.0);
++        baseDist = clamp(distFromSeam / maxHalfH, 0.0, 1.0);
++    }
++
++    float seamTerm = baseDist * f.seamWeight;
++
++    float ns1 = max(f.noiseScale, 0.01);
++    float ns2 = ns1 * (0.58 / 0.22);
++    float n1 = valueNoise(localPos * ns1 + float2(3.1, 7.4));
++    float n2 = valueNoise(localPos * ns2 + float2(13.7, 2.9));
++    float organic = (n1 * 0.6875 + n2 * 0.3125) * f.organicAmount;
++
++    return clamp(seamTerm + organic, 0.02, 0.94);
++}
++
++static inline float3 emberHotColor(constant EmberFrame &f, float core) {
++    float t = saturate(core * 1.15);
++    if (f.colorMode == 0) {
++        // Adaptive: derives luminous flame spectrum from the bubble's accent color
++        float3 accent = float3(f.accentR, f.accentG, f.accentB);
++        float3 outerCol = mix(accent * 0.74, accent, f.dark > 0.5 ? 0.85 : 0.42);
++        float3 midCol = mix(accent, float3(0.55, 0.94, 1.0), 0.28);
++        midCol = mix(midCol, float3(1.0, 1.0, 1.0), 0.24);
++        float3 coreCol = mix(accent, float3(1.0, 1.0, 1.0), 0.90);
++        return t < 0.5 ? mix(outerCol, midCol, t * 2.0) : mix(midCol, coreCol, (t - 0.5) * 2.0);
++    } else if (f.colorMode == 1) {
++        // Blue Flame: Telegram cobalt -> electric cyan -> incandescent ice-white
++        float3 outerCol = float3(0.03, 0.42, 0.98);
++        float3 midCol = float3(0.20, 0.82, 1.00);
++        float3 coreCol = float3(0.94, 0.99, 1.00);
++        return t < 0.5 ? mix(outerCol, midCol, t * 2.0) : mix(midCol, coreCol, (t - 0.5) * 2.0);
++    } else if (f.colorMode == 2) {
++        // White Gold: restrained warm champagne filament -> pure white
++        float3 outerCol = float3(0.74, 0.60, 0.38);
++        float3 midCol = float3(0.98, 0.90, 0.72);
++        float3 coreCol = float3(1.00, 0.99, 0.96);
++        return t < 0.5 ? mix(outerCol, midCol, t * 2.0) : mix(midCol, coreCol, (t - 0.5) * 2.0);
++    }
++    // 3: Classic orange-red ember
++    if (f.style == 1) {
++        return mix(float3(0.95, 0.24, 0.01), float3(1.0, 0.86, 0.38), saturate(core * 1.1));
++    } else if (f.style == 2) {
++        return mix(float3(1.0, 0.38, 0.02), float3(1.0, 0.96, 0.62), saturate(core * 1.15));
++    } else if (f.style == 3) {
++        return mix(float3(0.85, 0.14, 0.02), float3(1.0, 0.72, 0.22), saturate(core * 1.1));
++    } else if (f.style == 4) {
++        return mix(float3(1.0, 0.52, 0.06), float3(1.0, 0.99, 0.86), saturate(core * 1.25));
++    }
++    return mix(float3(1.0, 0.34, 0.02), float3(1.0, 0.90, 0.45), saturate(core * 1.1));
++}
++
++static inline float3 emberCharColor(constant EmberFrame &f) {
++    if (f.colorMode == 0) {
++        float3 accent = float3(f.accentR, f.accentG, f.accentB);
++        return mix(float3(0.08, 0.13, 0.20), accent * 0.26, 0.50);
++    } else if (f.colorMode == 1) {
++        return float3(0.06, 0.13, 0.24);
++    } else if (f.colorMode == 2) {
++        return float3(0.18, 0.17, 0.16);
++    }
++    return float3(0.07, 0.04, 0.02);
++}
++
++static float4 emberPosition(float2 p, float2 viewport) {
++    return float4(p.x / viewport.x * 2.0 - 1.0, 1.0 - p.y / viewport.y * 2.0, 0, 1);
++}
++
++static inline float emberBurnProgress(float elapsed, float ignitionDelay, float duration, bool playful) {
++    float raw = max(0.0, (elapsed - ignitionDelay) / duration);
++    if (!playful) {
++        return raw;
++    }
++    if (raw >= 1.0) {
++        return 1.0 + (raw - 1.0);
++    }
++    // Strong ease-out for responsive exit: immediate punch at ignition, smooth decelerating settle.
++    float eased = 1.0 - pow(1.0 - raw, 2.35);
++    return raw > 0.0 ? (0.015 + eased * 0.985) : 0.0;
++}
++
++static inline float emberSparkIgniteTime(float thresh, float ignitionDelay, float duration, bool playful) {
++    if (!playful) {
++        return ignitionDelay + duration * thresh;
++    }
++    float eased = saturate((thresh - 0.015) / 0.985);
++    float raw = 1.0 - pow(max(0.0, 1.0 - eased), 1.0 / 2.35);
++    return ignitionDelay + duration * raw;
++}
++
++vertex EmberVertex voiceEmberVertex(uint vid [[vertex_id]], constant EmberFrame &f [[buffer(0)]]) {
++    EmberVertex out;
++    out.uv = emberQuad[vid];
++    out.position = emberPosition(f.origin + out.uv * f.size, f.viewport);
++    out.color = float4(1);
++    out.crisp = 0.0;
++    return out;
++}
++
++fragment float4 voiceEmberFragment(
++    EmberVertex in [[stage_in]],
++    constant EmberFrame &f [[buffer(0)]],
++    texture2d<float> image [[texture(0)]]
++) {
++    constexpr sampler s(filter::linear, address::clamp_to_edge);
++    float4 texel = image.sample(s, in.uv);
++    float2 local = (in.uv - 0.5) * f.size;
++    float duration = max(f.burnDuration, 0.05);
++    float burn = emberBurnProgress(f.elapsed, f.ignitionDelay, duration, f.style == 5);
++    float thresh = emberBurnThreshold(in.uv, local, f.size, f);
++    float delta = thresh - burn;
++    float3 baseRgb = texel.rgb / max(texel.a, 0.001);
++
++    if (f.style == 5) {
++        // Playful Telegram Fire: crisp 3-tone cel-shaded graphic flame bands, zero dark soot
++        float mask = (burn > 0.001 || thresh < 0.0) ? smoothstep(-0.008, 0.008, delta) : 1.0;
++        float bw = max(f.bandWidth, 0.010);
++        float rimOn = (burn > 0.001 && thresh >= 0.0) ? smoothstep(-0.008, 0.004, delta) : 0.0;
++        float outerMask = rimOn * (1.0 - smoothstep(bw * 2.35, bw * 2.85, delta));
++        float midMask = rimOn * (1.0 - smoothstep(bw * 1.40, bw * 1.85, delta));
++        float innerMask = rimOn * (1.0 - smoothstep(bw * 0.55, bw * 0.92, delta));
++
++        float3 outerCol = emberHotColor(f, 0.0);
++        float3 midCol = emberHotColor(f, 0.52);
++        float3 innerCol = emberHotColor(f, 1.0);
++        if (f.colorMode == 3) {
++            outerCol = float3(1.00, 0.28, 0.06); // vivid Telegram 🔥 red-orange
++            midCol = float3(1.00, 0.54, 0.04);   // punchy tangerine
++            innerCol = float3(1.00, 0.89, 0.24); // sunny yellow tip
++        }
++
++        float3 col = baseRgb;
++        col = mix(col, outerCol, outerMask * saturate(f.glowIntensity));
++        col = mix(col, midCol, midMask * saturate(f.glowIntensity));
++        col = mix(col, innerCol, innerMask * saturate(f.glowIntensity));
++        float alpha = texel.a * mask;
++        return float4(col * alpha, alpha);
++    }
++
++    float mask = burn > 0.001 ? smoothstep(-0.010, 0.010, delta) : 1.0;
++    float bw = max(f.bandWidth, 0.003);
++    float cw = max(f.coreWidth, 0.0015);
++    // Keep the ember & char tightly localized to the cut contour so unburned bubble content stays 100% crisp.
++    float rimActive = burn > 0.001 ? smoothstep(-0.010, 0.004, delta) : 0.0;
++    float band = burn > 0.001 ? exp(-pow((delta - 0.006) / bw, 2.0)) * rimActive : 0.0;
++    float core = burn > 0.001 ? exp(-pow((delta - 0.002) / cw, 2.0)) * rimActive : 0.0;
++    float charBand = burn > 0.001 ? exp(-pow((delta - bw * 1.45) / max(bw * 0.70, 0.003), 2.0)) * rimActive : 0.0;
++    float3 charred = mix(baseRgb, emberCharColor(f), charBand * f.charStrength);
++    float3 hot = emberHotColor(f, core);
++    float alpha = texel.a * mask;
++    return float4(mix(charred, hot, saturate(band * f.glowIntensity)) * alpha, alpha);
++}
++
++vertex EmberVertex voiceEmberSparkVertex(
++    uint vid [[vertex_id]],
++    uint pid [[instance_id]],
++    constant EmberFrame &f [[buffer(0)]],
++    texture2d<float> image [[texture(0)]]
++) {
++    constexpr sampler s(filter::linear, address::clamp_to_edge);
++    float seed = hash21(float2(pid, 17));
++    float2 uv = float2(hash21(float2(pid, 31)), hash21(float2(pid, 73)));
++    float2 local = (uv - 0.5) * f.size;
++    float duration = max(f.burnDuration, 0.05);
++    float thresh = emberBurnThreshold(uv, local, f.size, f);
++    bool playful = (f.style == 5);
++    float age = f.elapsed - emberSparkIgniteTime(thresh, f.ignitionDelay, duration, playful);
++    bool smoke = !playful && (pid % 4 == 0);
++    float life = max(smoke ? f.smokeLife : f.sparkLife, 0.05);
++    float t = saturate(age / life);
++    float drag = (1.0 - exp(-max(age, 0.0) * 1.5)) / 1.5;
++    float sway = sin(age * (smoke ? 3.2 : (playful ? 8.5 : 7.0)) + seed * 17.0) * (f.swayAmplitude + seed * f.swayAmplitude * 1.2) * smoothstep(0.0, 0.25, age);
++
++    float2 burstOffset = float2(0.0);
++    if (f.style == 4) {
++        // Flash Detonation pushes sparks outward radially from play button
++        float2 dir = normalize(uv - float2(0.16, 0.50) + float2(0.0001, 0.0));
++        burstOffset = dir * (18.0 + seed * 42.0) * drag;
++    } else if (f.style == 3) {
++        // Edge Collapse pulls sparks gently inward as they rise
++        float2 dir = normalize(float2(0.5, 0.5) - uv + float2(0.0001, 0.0));
++        burstOffset = dir * (6.0 + seed * 14.0) * drag;
++    } else if (playful && f.burnOrigin == 6) {
++        // Subtle radial burst outward from the fire emoji center combined with upward buoyancy
++        float aspect = max(f.size.x, 1.0) / max(f.size.y, 1.0);
++        float2 centerUV = float2(min(0.35, 36.0 / max(f.size.x, 60.0)), 0.50);
++        float2 deltaUV = (uv - centerUV) * float2(aspect, 1.0);
++        float len = length(deltaUV);
++        float2 dir = len > 0.001 ? (deltaUV / len) : float2(cos(seed * 6.283), sin(seed * 6.283));
++        burstOffset = dir * (10.0 + seed * 18.0) * drag;
++    }
++
++    float2 center = f.origin + uv * f.size + burstOffset + float2(
++        sway + (seed - 0.5) * f.spread * drag,
++        -(f.riseSpeed + seed * f.riseSpeed * 1.29) * drag - (playful ? 22.0 : 14.0) * age * age
++    );
++
++    float2 radiusVec;
++    float alpha;
++    if (playful) {
++        // Bouncy spring pop-in -> crisp shrink-out teardrop droplets
++        float popScale = t < 0.18
++            ? mix(0.25, 1.22, smoothstep(0.0, 0.18, t))
++            : mix(1.22, 0.0, pow((t - 0.18) / 0.82, 0.85));
++        float r = max(f.sparkSize, 0.5) * (0.75 + seed * 0.85) * popScale;
++        radiusVec = float2(r, r * 1.24);
++        alpha = image.sample(s, uv).a * smoothstep(0.0, 0.05, t) * smoothstep(1.0, 0.82, t);
++    } else {
++        float r = smoke ? mix(max(f.smokeSize * 0.28, 1.5), f.smokeSize, pow(t, 0.75))
++                        : mix(f.sparkSize, max(f.sparkSize * 0.28, 0.25), t);
++        radiusVec = float2(r, r);
++        alpha = image.sample(s, uv).a * smoothstep(0.0, 0.04, t) * pow(1.0 - t, 1.25);
++    }
++
++    float3 sparkStart;
++    float3 sparkEnd;
++    float3 smokeCol;
++    if (f.colorMode == 0) {
++        float3 accent = float3(f.accentR, f.accentG, f.accentB);
++        sparkStart = mix(accent, float3(1.0, 1.0, 1.0), 0.78);
++        sparkEnd = mix(accent * 0.85, accent, f.dark > 0.5 ? 0.9 : 0.6);
++        smokeCol = f.dark > 0.5 ? mix(float3(0.55, 0.62, 0.70), accent, 0.20)
++                                : mix(float3(0.26, 0.33, 0.42), accent, 0.22);
++    } else if (f.colorMode == 1) {
++        sparkStart = float3(0.88, 0.98, 1.00);
++        sparkEnd = float3(0.06, 0.54, 1.00);
++        smokeCol = f.dark > 0.5 ? float3(0.55, 0.65, 0.78) : float3(0.22, 0.34, 0.48);
++    } else if (f.colorMode == 2) {
++        sparkStart = float3(1.00, 0.99, 0.94);
++        sparkEnd = float3(0.80, 0.66, 0.42);
++        smokeCol = f.dark > 0.5 ? float3(0.62, 0.60, 0.58) : float3(0.32, 0.31, 0.30);
++    } else {
++        sparkStart = (f.style == 4) ? float3(1.0, 0.98, 0.80) : float3(1.0, 0.88, 0.42);
++        sparkEnd = (f.style == 3) ? float3(0.85, 0.14, 0.02) : float3(1.0, 0.36, 0.04);
++        smokeCol = f.dark > 0.5 ? float3(0.55, 0.52, 0.50) : float3(0.24, 0.22, 0.21);
++    }
++    float3 color;
++    if (playful && f.colorMode == 3) {
++        // Vibrant 3-color Telegram 🔥 graphic droplet palette
++        int bucket = int(pid % 3);
++        color = (bucket == 0) ? float3(1.00, 0.88, 0.24)
++              : (bucket == 1) ? float3(1.00, 0.54, 0.05)
++                              : float3(1.00, 0.29, 0.07);
++    } else if (playful) {
++        int bucket = int(pid % 3);
++        color = (bucket == 0) ? sparkStart
++              : (bucket == 1) ? mix(sparkStart, sparkEnd, 0.5)
++                              : sparkEnd;
++    } else {
++        color = mix(sparkStart, sparkEnd, min(1.0, t / 0.45));
++    }
++    if (smoke) {
++        color = smokeCol;
++        alpha *= f.smokeOpacity;
++    }
++    EmberVertex out;
++    out.uv = emberQuad[vid] * 2.0 - 1.0;
++    out.position = emberPosition(center + out.uv * radiusVec, f.viewport);
++    out.color = float4(color, alpha);
++    out.crisp = playful ? 1.0 : 0.0;
++    if (thresh < 0.0 || age <= 0.0 || age >= life) out.position = float4(-2, -2, 0, 1);
++    return out;
++}
++
++fragment float4 voiceEmberSparkFragment(EmberVertex in [[stage_in]]) {
++    if (in.crisp > 0.5) {
++        // Crisp anti-aliased cartoon flame teardrop SDF
++        float2 p = in.uv;
++        p.x *= mix(0.92, 1.48, saturate((-p.y + 0.25) * 0.65));
++        float d = length(p);
++        float shape = smoothstep(0.96, 0.70, d);
++        float alpha = in.color.a * shape;
++        return float4(in.color.rgb * alpha, alpha);
++    }
++    float alpha = in.color.a * exp(-dot(in.uv, in.uv) * 4.2);
++    return float4(in.color.rgb * alpha, alpha);
++}
+diff --git a/submodules/TelegramUI/Components/DustEffect/Sources/VoiceEmberEffectView.swift b/submodules/TelegramUI/Components/DustEffect/Sources/VoiceEmberEffectView.swift
+new file mode 100644
+index 0000000000..38315c14c3
+--- /dev/null
++++ b/submodules/TelegramUI/Components/DustEffect/Sources/VoiceEmberEffectView.swift
+@@ -0,0 +1,612 @@
++import MetalKit
++import UIKit
++
++public enum VoiceEmberStyle: Int32, CaseIterable, Equatable {
++    case playfulTelegram = 5
++    case bottomUpBlaze = 2
++    case centerSeam = 0
++    case cornerIgnition = 1
++    case edgeCollapse = 3
++    case flashDetonation = 4
++
++    public var title: String {
++        switch self {
++        case .playfulTelegram: return "Telegram Fire"
++        case .centerSeam: return "Center Seam"
++        case .cornerIgnition: return "Corner Burn"
++        case .bottomUpBlaze: return "Bottom Blaze"
++        case .edgeCollapse: return "Edge Collapse"
++        case .flashDetonation: return "Flash Burst"
++        }
++    }
++
++    public var subtitle: String {
++        switch self {
++        case .playfulTelegram: return "Playful cel-shaded dancing flames & bouncy droplets (default)"
++        case .centerSeam: return "Horizontal center split outward"
++        case .cornerIgnition: return "Match-lit bottom-right corner crawl across bubble"
++        case .bottomUpBlaze: return "Rising realistic flame tongues from bottom edge"
++        case .edgeCollapse: return "Perimeter smoldering ash ring collapsing inward"
++        case .flashDetonation: return "Fast radial cinder burst from the play button"
++        }
++    }
++}
++
++public enum VoiceEmberColorMode: Int32, CaseIterable, Equatable {
++    case adaptive = 0
++    case blueFlame = 1
++    case whiteGold = 2
++    case classic = 3
++
++    public var title: String {
++        switch self {
++        case .adaptive: return "Adaptive"
++        case .blueFlame: return "Blue Flame"
++        case .whiteGold: return "White Gold"
++        case .classic: return "Classic"
++        }
++    }
++
++    public var subtitle: String {
++        switch self {
++        case .adaptive: return "Matches each bubble's accent color (Telegram Blue / Emerald)"
++        case .blueFlame: return "Hot Telegram cobalt-to-cyan flame with ice-white core"
++        case .whiteGold: return "Subtle champagne filament with light graphite ash"
++        case .classic: return "Traditional orange-red paper burn ember"
++        }
++    }
++}
++
++public enum VoiceEmberOrigin: Int32, CaseIterable, Equatable {
++    case circleFireCenter = 6
++    case bottomUp = 0
++    case bottomLeft = 3
++    case bottomRight = 1
++    case topLeft = 2
++    case topRight = 4
++
++    public var title: String {
++        switch self {
++        case .circleFireCenter: return "Fire Center"
++        case .bottomUp: return "Bottom Up"
++        case .bottomLeft: return "Bottom Left"
++        case .bottomRight: return "Bottom Right"
++        case .topLeft: return "Top Left"
++        case .topRight: return "Top Right"
++        }
++    }
++}
++
++public struct VoiceEmberParameters: Equatable {
++    public var style: VoiceEmberStyle
++    public var colorMode: VoiceEmberColorMode
++    public var burnOrigin: VoiceEmberOrigin
++    public var ignitionDelay: Float
++    public var burnDuration: Float
++    public var sparkLife: Float
++    public var smokeLife: Float
++    public var seamWeight: Float
++    public var noiseScale: Float
++    public var organicAmount: Float
++    public var bandWidth: Float
++    public var coreWidth: Float
++    public var charStrength: Float
++    public var glowIntensity: Float
++    public var particleCount: Int
++    public var riseSpeed: Float
++    public var spread: Float
++    public var swayAmplitude: Float
++    public var sparkSize: Float
++    public var smokeSize: Float
++    public var smokeOpacity: Float
++
++    public init(
++        style: VoiceEmberStyle = .playfulTelegram,
++        colorMode: VoiceEmberColorMode = .classic,
++        burnOrigin: VoiceEmberOrigin = .bottomUp,
++        ignitionDelay: Float = 0.000,
++        burnDuration: Float = 0.560,
++        sparkLife: Float = 0.450,
++        smokeLife: Float = 0.500,
++        seamWeight: Float = 0.860,
++        noiseScale: Float = 0.080,
++        organicAmount: Float = 0.035,
++        bandWidth: Float = 0.0240,
++        coreWidth: Float = 0.0100,
++        charStrength: Float = 0.000,
++        glowIntensity: Float = 1.000,
++        particleCount: Int = 92,
++        riseSpeed: Float = 66.0,
++        spread: Float = 24.0,
++        swayAmplitude: Float = 10.5,
++        sparkSize: Float = 1.95,
++        smokeSize: Float = 4.0,
++        smokeOpacity: Float = 0.000
++    ) {
++        self.style = style
++        self.colorMode = colorMode
++        self.burnOrigin = burnOrigin
++        self.ignitionDelay = ignitionDelay
++        self.burnDuration = burnDuration
++        self.sparkLife = sparkLife
++        self.smokeLife = smokeLife
++        self.seamWeight = seamWeight
++        self.noiseScale = noiseScale
++        self.organicAmount = organicAmount
++        self.bandWidth = bandWidth
++        self.coreWidth = coreWidth
++        self.charStrength = charStrength
++        self.glowIntensity = glowIntensity
++        self.particleCount = particleCount
++        self.riseSpeed = riseSpeed
++        self.spread = spread
++        self.swayAmplitude = swayAmplitude
++        self.sparkSize = sparkSize
++        self.smokeSize = smokeSize
++        self.smokeOpacity = smokeOpacity
++    }
++
++    public static func preset(for style: VoiceEmberStyle) -> VoiceEmberParameters {
++        switch style {
++        case .playfulTelegram:
++            return VoiceEmberParameters()
++        case .centerSeam:
++            return VoiceEmberParameters(
++                style: .centerSeam,
++                ignitionDelay: 0.10,
++                burnDuration: 0.95,
++                sparkLife: 0.72,
++                smokeLife: 1.05,
++                seamWeight: 0.80,
++                noiseScale: 0.13,
++                organicAmount: 0.14,
++                bandWidth: 0.018,
++                coreWidth: 0.006,
++                charStrength: 0.45,
++                glowIntensity: 1.10,
++                particleCount: 1200,
++                riseSpeed: 48.0,
++                spread: 24.0,
++                swayAmplitude: 5.0,
++                sparkSize: 1.25,
++                smokeSize: 11.5,
++                smokeOpacity: 0.18
++            )
++        case .cornerIgnition:
++            return VoiceEmberParameters(
++                style: .cornerIgnition,
++                ignitionDelay: 0.08,
++                burnDuration: 1.25,
++                sparkLife: 0.85,
++                smokeLife: 1.20,
++                seamWeight: 0.82,
++                noiseScale: 0.12,
++                organicAmount: 0.12,
++                bandWidth: 0.018,
++                coreWidth: 0.006,
++                charStrength: 0.52,
++                glowIntensity: 1.12,
++                particleCount: 1400,
++                riseSpeed: 54.0,
++                spread: 20.0,
++                swayAmplitude: 6.0,
++                sparkSize: 1.30,
++                smokeSize: 13.0,
++                smokeOpacity: 0.20
++            )
++        case .bottomUpBlaze:
++            return VoiceEmberParameters(
++                style: .bottomUpBlaze,
++                ignitionDelay: 0.000,
++                burnDuration: 1.050,
++                sparkLife: 0.739,
++                smokeLife: 0.837,
++                seamWeight: 0.773,
++                noiseScale: 0.120,
++                organicAmount: 0.198,
++                bandWidth: 0.0220,
++                coreWidth: 0.0080,
++                charStrength: 0.422,
++                glowIntensity: 0.978,
++                particleCount: 1667,
++                riseSpeed: 49.1,
++                spread: 28.0,
++                swayAmplitude: 10.6,
++                sparkSize: 1.20,
++                smokeSize: 4.0,
++                smokeOpacity: 0.098
++            )
++        case .edgeCollapse:
++            return VoiceEmberParameters(
++                style: .edgeCollapse,
++                ignitionDelay: 0.08,
++                burnDuration: 1.15,
++                sparkLife: 0.80,
++                smokeLife: 1.25,
++                seamWeight: 0.82,
++                noiseScale: 0.14,
++                organicAmount: 0.12,
++                bandWidth: 0.018,
++                coreWidth: 0.006,
++                charStrength: 0.55,
++                glowIntensity: 1.15,
++                particleCount: 1500,
++                riseSpeed: 34.0,
++                spread: 18.0,
++                swayAmplitude: 4.0,
++                sparkSize: 1.15,
++                smokeSize: 13.5,
++                smokeOpacity: 0.22
++            )
++        case .flashDetonation:
++            return VoiceEmberParameters(
++                style: .flashDetonation,
++                ignitionDelay: 0.04,
++                burnDuration: 0.65,
++                sparkLife: 0.68,
++                smokeLife: 0.90,
++                seamWeight: 0.84,
++                noiseScale: 0.16,
++                organicAmount: 0.10,
++                bandWidth: 0.024,
++                coreWidth: 0.009,
++                charStrength: 0.32,
++                glowIntensity: 1.30,
++                particleCount: 2100,
++                riseSpeed: 62.0,
++                spread: 54.0,
++                swayAmplitude: 5.0,
++                sparkSize: 1.55,
++                smokeSize: 10.0,
++                smokeOpacity: 0.15
++            )
++        }
++    }
++
++    public var totalDuration: Double {
++        let burnFinish = Double(self.ignitionDelay) + Double(self.burnDuration) * 0.96
++        let particleTail = self.style == .playfulTelegram ? Double(self.sparkLife) : Double(max(self.sparkLife, self.smokeLife))
++        return min(6.0, max(0.75, burnFinish + particleTail + 0.09))
++    }
++}
++
++/// Shared precompiled Metal resources so `VoiceEmberEffectView` never stalls the main thread
++/// compiling shaders when a view-once voice message finishes playing.
++private final class VoiceEmberMetalContext {
++    let device: MTLDevice
++    let queue: MTLCommandQueue
++    let surfacePipeline: MTLRenderPipelineState
++    let sparkPipeline: MTLRenderPipelineState
++
++    private static let lock = NSLock()
++    private static var cached: VoiceEmberMetalContext?
++    private static var didAttemptBuild = false
++
++    static func getOrBuild() -> VoiceEmberMetalContext? {
++        self.lock.lock()
++        if let existing = self.cached {
++            self.lock.unlock()
++            return existing
++        }
++        if self.didAttemptBuild {
++            self.lock.unlock()
++            return nil
++        }
++        self.lock.unlock()
++
++        let built = VoiceEmberMetalContext()
++
++        self.lock.lock()
++        if let existing = self.cached {
++            self.lock.unlock()
++            return existing
++        }
++        self.cached = built
++        self.didAttemptBuild = true
++        self.lock.unlock()
++        return built
++    }
++
++    private init?() {
++        guard let device = MTLCreateSystemDefaultDevice(),
++              let queue = device.makeCommandQueue(),
++              let library = metalLibrary(device: device) else {
++            return nil
++        }
++        func pipeline(_ vertex: String, _ fragment: String) -> MTLRenderPipelineState? {
++            let descriptor = MTLRenderPipelineDescriptor()
++            descriptor.vertexFunction = library.makeFunction(name: vertex)
++            descriptor.fragmentFunction = library.makeFunction(name: fragment)
++            let attachment = descriptor.colorAttachments[0]!
++            attachment.pixelFormat = .bgra8Unorm
++            attachment.isBlendingEnabled = true
++            attachment.sourceRGBBlendFactor = .one
++            attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
++            attachment.sourceAlphaBlendFactor = .one
++            attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
++            return try? device.makeRenderPipelineState(descriptor: descriptor)
++        }
++        guard let surface = pipeline("voiceEmberVertex", "voiceEmberFragment"),
++              let sparks = pipeline("voiceEmberSparkVertex", "voiceEmberSparkFragment") else {
++            return nil
++        }
++        self.device = device
++        self.queue = queue
++        self.surfacePipeline = surface
++        self.sparkPipeline = sparks
++    }
++}
++
++/// A transient, noninteractive snapshot effect. It never owns media or deletion state.
++public final class VoiceEmberEffectView: MTKView, MTKViewDelegate {
++    #if DEBUG
++    public static var debugParameters: VoiceEmberParameters?
++    #endif
++
++    private static var sharedHaptic: UIImpactFeedbackGenerator?
++
++    /// Precompiles Metal pipelines off the main thread and warms haptics while audio plays.
++    public static func prewarm() {
++        DispatchQueue.global(qos: .userInitiated).async {
++            _ = VoiceEmberMetalContext.getOrBuild()
++        }
++        if Thread.isMainThread {
++            let generator = self.sharedHaptic ?? UIImpactFeedbackGenerator(style: .soft)
++            self.sharedHaptic = generator
++            generator.prepare()
++        } else {
++            DispatchQueue.main.async {
++                let generator = self.sharedHaptic ?? UIImpactFeedbackGenerator(style: .soft)
++                self.sharedHaptic = generator
++                generator.prepare()
++            }
++        }
++    }
++
++    private static func makeSnapshotTexture(device: MTLDevice, cgImage: CGImage) -> MTLTexture? {
++        let width = cgImage.width
++        let height = cgImage.height
++        guard width > 0, height > 0 else { return nil }
++        let bytesPerRow = width * 4
++        var bytes = [UInt8](repeating: 0, count: bytesPerRow * height)
++        let colorSpace = CGColorSpaceCreateDeviceRGB()
++        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
++        guard let ctx = CGContext(
++            data: &bytes,
++            width: width,
++            height: height,
++            bitsPerComponent: 8,
++            bytesPerRow: bytesPerRow,
++            space: colorSpace,
++            bitmapInfo: bitmapInfo
++        ) else {
++            return nil
++        }
++        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
++        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
++            pixelFormat: .bgra8Unorm,
++            width: width,
++            height: height,
++            mipmapped: false
++        )
++        descriptor.usage = .shaderRead
++        guard let texture = device.makeTexture(descriptor: descriptor) else {
++            return nil
++        }
++        texture.replace(
++            region: MTLRegionMake2D(0, 0, width, height),
++            mipmapLevel: 0,
++            withBytes: bytes,
++            bytesPerRow: bytesPerRow
++        )
++        return texture
++    }
++
++    private struct Frame {
++        var viewport: SIMD2<Float>
++        var origin: SIMD2<Float>
++        var size: SIMD2<Float>
++        var elapsed: Float
++        var dark: Float
++        var style: Int32
++        var colorMode: Int32
++        var ignitionDelay: Float
++        var burnDuration: Float
++        var sparkLife: Float
++        var smokeLife: Float
++        var seamWeight: Float
++        var noiseScale: Float
++        var organicAmount: Float
++        var bandWidth: Float
++        var coreWidth: Float
++        var charStrength: Float
++        var glowIntensity: Float
++        var riseSpeed: Float
++        var spread: Float
++        var swayAmplitude: Float
++        var sparkSize: Float
++        var smokeSize: Float
++        var smokeOpacity: Float
++        var accentR: Float
++        var accentG: Float
++        var accentB: Float
++        var burnOrigin: Int32
++    }
++
++    private let queue: MTLCommandQueue
++    private let surfacePipeline: MTLRenderPipelineState
++    private let sparkPipeline: MTLRenderPipelineState
++    private var snapshot: MTLTexture?
++    private let itemFrame: CGRect
++    private let darkOverride: Bool?
++    private let accentRGB: (Float, Float, Float)
++    private let parameters: VoiceEmberParameters
++    private var startedAt: CFTimeInterval?
++    private var cleanup: DispatchWorkItem?
++    private var initialSnapshotView: UIImageView?
++    private var hasPresentedFirstFrame = false
++    private let ignitionHaptic: UIImpactFeedbackGenerator
++
++    private static func resolveAccentRGB(_ color: UIColor?) -> (Float, Float, Float) {
++        let fallback: (Float, Float, Float) = (0.04, 0.48, 1.0)
++        guard let color else { return fallback }
++        var r: CGFloat = 0
++        var g: CGFloat = 0
++        var b: CGFloat = 0
++        var a: CGFloat = 0
++        if color.getRed(&r, green: &g, blue: &b, alpha: &a) {
++            return (Float(max(0, min(1, r))), Float(max(0, min(1, g))), Float(max(0, min(1, b))))
++        }
++        return fallback
++    }
++
++    public init?(
++        frame: CGRect,
++        itemFrame: CGRect,
++        image: UIImage,
++        isDark: Bool? = nil,
++        accentColor: UIColor? = nil,
++        parameters: VoiceEmberParameters? = nil
++    ) {
++        guard !UIAccessibility.isReduceMotionEnabled,
++              frame.width > 0, frame.height > 0,
++              itemFrame.width > 0, itemFrame.height > 0,
++              let cgImage = image.cgImage,
++              let metal = VoiceEmberMetalContext.getOrBuild(),
++              let texture = Self.makeSnapshotTexture(device: metal.device, cgImage: cgImage) else {
++            return nil
++        }
++        #if DEBUG
++        let resolvedParameters = parameters ?? Self.debugParameters ?? VoiceEmberParameters()
++        #else
++        let resolvedParameters = parameters ?? VoiceEmberParameters()
++        #endif
++        self.queue = metal.queue
++        self.surfacePipeline = metal.surfacePipeline
++        self.sparkPipeline = metal.sparkPipeline
++        self.snapshot = texture
++        self.itemFrame = itemFrame
++        self.darkOverride = isDark
++        self.accentRGB = Self.resolveAccentRGB(accentColor)
++        self.parameters = resolvedParameters
++        let haptic = Self.sharedHaptic ?? UIImpactFeedbackGenerator(style: .soft)
++        Self.sharedHaptic = haptic
++        self.ignitionHaptic = haptic
++        super.init(frame: frame, device: metal.device)
++        self.isOpaque = false
++        self.backgroundColor = .clear
++        self.clearColor = MTLClearColorMake(0, 0, 0, 0)
++        self.colorPixelFormat = .bgra8Unorm
++        self.isUserInteractionEnabled = false
++        self.accessibilityElementsHidden = true
++        self.preferredFramesPerSecond = max(60, UIScreen.main.maximumFramesPerSecond)
++        self.isPaused = true
++        self.delegate = self
++        // Safety fallback only if synchronous Frame 0 draw has no drawable yet.
++        let initialSnapshotView = UIImageView(image: image)
++        initialSnapshotView.frame = itemFrame
++        self.addSubview(initialSnapshotView)
++        self.initialSnapshotView = initialSnapshotView
++    }
++
++    required public init(coder: NSCoder) {
++        fatalError("init(coder:) has not been implemented")
++    }
++
++    public override func didMoveToWindow() {
++        super.didMoveToWindow()
++        guard let window = self.window else {
++            self.finish()
++            return
++        }
++        guard self.startedAt == nil else { return }
++        let fps = max(60, window.screen.maximumFramesPerSecond)
++        self.preferredFramesPerSecond = fps
++        // Seed 1 frame into the ease-out curve so Frame 0 immediately blooms with zero dead beat.
++        self.startedAt = CACurrentMediaTime() - (1.0 / Double(fps))
++        self.ignitionHaptic.impactOccurred(intensity: 0.75)
++        self.isPaused = false
++        // Synchronously encode Frame 0 on this CoreAnimation commit so ignition starts immediately.
++        self.draw()
++        // Bound the snapshot lifetime even if Metal stops producing drawables.
++        let cleanup = DispatchWorkItem { [weak self] in self?.finish() }
++        self.cleanup = cleanup
++        DispatchQueue.main.asyncAfter(deadline: .now() + self.parameters.totalDuration + 0.12, execute: cleanup)
++    }
++
++    private func finish() {
++        self.isPaused = true
++        self.delegate = nil
++        self.snapshot = nil
++        self.initialSnapshotView?.removeFromSuperview()
++        self.initialSnapshotView = nil
++        self.cleanup?.cancel()
++        self.cleanup = nil
++        if self.superview != nil { self.removeFromSuperview() }
++    }
++
++    public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
++
++    public func draw(in view: MTKView) {
++        guard let startedAt = self.startedAt else { return }
++        let elapsed = CACurrentMediaTime() - startedAt
++        if elapsed >= self.parameters.totalDuration {
++            self.finish()
++            return
++        }
++        guard self.bounds.width > 0, self.bounds.height > 0,
++              let snapshot = self.snapshot,
++              let drawable = self.currentDrawable,
++              let pass = self.currentRenderPassDescriptor,
++              let command = self.queue.makeCommandBuffer(),
++              let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
++        let p = self.parameters
++        var frame = Frame(
++            viewport: SIMD2(Float(self.bounds.width), Float(self.bounds.height)),
++            origin: SIMD2(Float(self.itemFrame.minX), Float(self.itemFrame.minY)),
++            size: SIMD2(Float(self.itemFrame.width), Float(self.itemFrame.height)),
++            elapsed: Float(elapsed),
++            dark: (self.darkOverride ?? (self.traitCollection.userInterfaceStyle == .dark)) ? 1 : 0,
++            style: p.style.rawValue,
++            colorMode: p.colorMode.rawValue,
++            ignitionDelay: p.ignitionDelay,
++            burnDuration: p.burnDuration,
++            sparkLife: p.sparkLife,
++            smokeLife: p.smokeLife,
++            seamWeight: p.seamWeight,
++            noiseScale: p.noiseScale,
++            organicAmount: p.organicAmount,
++            bandWidth: p.bandWidth,
++            coreWidth: p.coreWidth,
++            charStrength: p.charStrength,
++            glowIntensity: p.glowIntensity,
++            riseSpeed: p.riseSpeed,
++            spread: p.spread,
++            swayAmplitude: p.swayAmplitude,
++            sparkSize: p.sparkSize,
++            smokeSize: p.smokeSize,
++            smokeOpacity: p.smokeOpacity,
++            accentR: self.accentRGB.0,
++            accentG: self.accentRGB.1,
++            accentB: self.accentRGB.2,
++            burnOrigin: p.burnOrigin.rawValue
++        )
++        let particleCount = max(1, min(3000, p.particleCount))
++        encoder.setVertexBytes(&frame, length: MemoryLayout<Frame>.stride, index: 0)
++        encoder.setFragmentBytes(&frame, length: MemoryLayout<Frame>.stride, index: 0)
++        encoder.setVertexTexture(snapshot, index: 0)
++        encoder.setFragmentTexture(snapshot, index: 0)
++        encoder.setRenderPipelineState(self.surfacePipeline)
++        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
++        encoder.setRenderPipelineState(self.sparkPipeline)
++        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: particleCount)
++        encoder.endEncoding()
++        command.present(drawable)
++        command.commit()
++        if !self.hasPresentedFirstFrame {
++            self.hasPresentedFirstFrame = true
++            self.initialSnapshotView?.removeFromSuperview()
++            self.initialSnapshotView = nil
++        }
++    }
++}
+diff --git a/submodules/TelegramUI/Sources/ChatMessageContextControllerContentSource.swift b/submodules/TelegramUI/Sources/ChatMessageContextControllerContentSource.swift
+index 51279b3a7a..7663cb9688 100644
+--- a/submodules/TelegramUI/Sources/ChatMessageContextControllerContentSource.swift
++++ b/submodules/TelegramUI/Sources/ChatMessageContextControllerContentSource.swift
+@@ -165,6 +165,7 @@ final class ChatViewOnceMessageContextExtractedContentSource: ContextExtractedCo
+     private let present: (ViewController) -> Void
+ 
+     private var messageNodeCopy: ChatMessageItemView?
++    private weak var hiddenSourceContentNode: ASDisplayNode?
+     private weak var tooltipController: TooltipScreen?
+     
+     private let idleTimerExtensionDisposable = MetaDisposable()
+@@ -206,6 +207,11 @@ final class ChatViewOnceMessageContextExtractedContentSource: ContextExtractedCo
+     
+     deinit {
+         self.idleTimerExtensionDisposable.dispose()
++        if let hiddenSourceContentNode = self.hiddenSourceContentNode {
++            Queue.mainQueue().async {
++                hiddenSourceContentNode.isHidden = false
++            }
++        }
+     }
+     
+     func takeView() -> ContextControllerTakeViewInfo? {
+@@ -218,9 +224,14 @@ final class ChatViewOnceMessageContextExtractedContentSource: ContextExtractedCo
+         
+         let isIncoming = self.message.effectivelyIncoming(self.context.account.peerId)
+         let isVideo = (self.message.media.first(where: { $0 is TelegramMediaFile }) as? TelegramMediaFile)?.isInstantVideo ?? false
++        if !isVideo && !UIAccessibility.isReduceMotionEnabled {
++            // Precompile Metal shaders off-main-thread during playback so ignition has zero hitch.
++            VoiceEmberEffectView.prewarm()
++        }
+         
+         var result: ContextControllerTakeViewInfo?
+         var sourceNode: ContextExtractedContentContainingNode?
++        var sourceItemNodeToHide: ASDisplayNode?
+         var sourceRect: CGRect = .zero
+         chatNode.historyNode.forEachItemNode { itemNode in
+             guard let itemNode = itemNode as? ChatMessageItemView else {
+@@ -231,6 +242,11 @@ final class ChatViewOnceMessageContextExtractedContentSource: ContextExtractedCo
+             }
+             if item.content.contains(where: { $0.0.stableId == self.message.stableId }), let contentNode = itemNode.getMessageContextSourceNode(stableId: self.message.stableId) {
+                 sourceNode = contentNode
++                if case .message = item.content {
++                    sourceItemNodeToHide = itemNode
++                } else {
++                    sourceItemNodeToHide = contentNode.contentNode
++                }
+                 sourceRect = contentNode.view.convert(contentNode.bounds, to: chatNode.view)
+                 if !isVideo {
+                     sourceRect.origin.y -= 2.0 + UIScreenPixel
+@@ -286,6 +302,10 @@ final class ChatViewOnceMessageContextExtractedContentSource: ContextExtractedCo
+                     
+                     messageNode.frame.origin.y = sourceRect.origin.y
+                     chatNode.addSubnode(messageNode)
++                    // Hide the original chat-list item while the extracted copy springs up and plays so neither a duplicate bubble nor the expired service note peeks behind the blur.
++                    let nodeToHide = sourceItemNodeToHide ?? sourceNode.contentNode
++                    nodeToHide.isHidden = true
++                    self.hiddenSourceContentNode = nodeToHide
+                     result = ContextControllerTakeViewInfo(containingItem: .node(copyContentNode), contentAreaInScreenSpace: chatNode.convert(chatNode.frameForVisibleArea(), to: nil))
+                     
+                     bubbleWidth = copyContentNode.contentNode.subnodes?.first?.frame.width ?? messageNode.frame.width
+@@ -303,10 +323,13 @@ final class ChatViewOnceMessageContextExtractedContentSource: ContextExtractedCo
+             }
+             
+             let mappedParentRect = chatNode.view.convert(chatNode.bounds, to: nil)
++            let keyboardHeight = validLayout.inputHeight ?? 0.0
++            let visibleHeight = keyboardHeight > 0.0 ? max(200.0, chatNode.frame.height - keyboardHeight) : chatNode.frame.height
++            let voiceCenterOffsetY: CGFloat = keyboardHeight > 0.0 ? 22.0 : 0.0
+             if isVideo {
+                 tooltipSourceRect = CGRect(x: mappedParentRect.minX + (isIncoming ? videoWidth / 2.0 : chatNode.frame.width - videoWidth / 2.0), y: floorToScreenPixels((chatNode.frame.height - videoWidth) / 2.0) + 8.0, width: 0.0, height: 0.0)
+             } else {
+-                tooltipSourceRect = CGRect(x: mappedParentRect.minX + (isIncoming ? 22.0 : chatNode.frame.width - bubbleWidth + 10.0), y: floorToScreenPixels((chatNode.frame.height - 75.0) / 2.0) - 43.0, width: 44.0, height: 44.0)
++                tooltipSourceRect = CGRect(x: mappedParentRect.minX + (isIncoming ? 22.0 : chatNode.frame.width - bubbleWidth + 10.0), y: floorToScreenPixels((visibleHeight - 75.0) / 2.0) + voiceCenterOffsetY - 43.0, width: 44.0, height: 44.0)
+             }
+         }
+         
+@@ -412,20 +435,188 @@ final class ChatViewOnceMessageContextExtractedContentSource: ContextExtractedCo
+         }
+         
+         if let messageNodeCopy = self.messageNodeCopy, let sourceView = messageNodeCopy.supernode?.view, let contentNode = messageNodeCopy.getMessageContextSourceNode(stableId: nil)?.contentNode, let parentNode = contentNode.supernode?.supernode?.supernode {
+-            let dustEffectLayer = DustEffectLayer()
+-            dustEffectLayer.position = sourceView.bounds.center.offsetBy(dx: (parentNode.frame.width - messageNodeCopy.frame.width), dy: 0.0)
+-            dustEffectLayer.bounds = CGRect(origin: CGPoint(), size: sourceView.bounds.size)
+-            dustEffectLayer.zPosition = 10.0
+-            parentNode.layer.addSublayer(dustEffectLayer)
+-            
++            let isVoice = self.message.media.contains { ($0 as? TelegramMediaFile)?.isVoice == true }
++            if isVoice {
++                // Remove live waveform sparks before snapshotting so static embers aren't frozen in the burn texture.
++                func stripWaveformSparks(in view: UIView) {
++                    for subview in view.subviews {
++                        if subview.layer.name == "AudioWaveformSparksLayer" {
++                            subview.layer.removeAllAnimations()
++                            subview.isHidden = true
++                            subview.alpha = 0.0
++                            subview.removeFromSuperview()
++                        } else {
++                            stripWaveformSparks(in: subview)
++                        }
++                    }
++                }
++                stripWaveformSparks(in: contentNode.view)
++                stripWaveformSparks(in: messageNodeCopy.view)
++            }
+             guard let (image, subFrame) = messageNodeCopy.makeContentSnapshot() else {
++                if let restoredHiddenNode = self.hiddenSourceContentNode {
++                    self.hiddenSourceContentNode = nil
++                    restoredHiddenNode.isHidden = false
++                }
+                 return nil
+             }
++            let keyboardHeight = chatNode.validLayout?.0.inputHeight ?? 0.0
++            let visibleHeight = keyboardHeight > 0.0 ? max(200.0, sourceView.frame.height - keyboardHeight) : sourceView.frame.height
++            let voiceCenterOffsetY: CGFloat = keyboardHeight > 0.0 ? 22.0 : 0.0
+             var itemFrame = subFrame
+-            itemFrame.origin.y = floorToScreenPixels((sourceView.frame.height - subFrame.height) / 2.0)
+-            dustEffectLayer.addItem(frame: itemFrame, image: image)
++            itemFrame.origin.y = floorToScreenPixels((visibleHeight - subFrame.height) / 2.0) + voiceCenterOffsetY
++            let effectFrame = CGRect(
++                origin: CGPoint(x: parentNode.frame.width - messageNodeCopy.frame.width, y: 0.0),
++                size: sourceView.bounds.size
++            )
++            if isVoice, UIAccessibility.isReduceMotionEnabled {
++                // Reduced motion: gentler, not zero — clean 200ms opacity fade-out with no particles or movement.
++                let hostView = parentNode.view.window ?? chatNode.view
++                let hostFrame = parentNode.view.convertAcrossWindows(effectFrame, to: hostView)
++                let fadeView = UIImageView(image: image)
++                fadeView.frame = CGRect(
++                    origin: CGPoint(x: hostFrame.minX + itemFrame.minX, y: hostFrame.minY + itemFrame.minY),
++                    size: itemFrame.size
++                )
++                fadeView.isUserInteractionEnabled = false
++                fadeView.accessibilityElementsHidden = true
++                // Sit above NavigationController.globalOverlayContainerParent (zPosition = 1000 in keyboardWindow).
++                fadeView.layer.zPosition = 2000.0
++                hostView.addSubview(fadeView)
++                UIView.animate(withDuration: 0.20, delay: 0.0, options: [.curveEaseOut, .allowUserInteraction], animations: {
++                    fadeView.alpha = 0.0
++                }, completion: { _ in
++                    fadeView.removeFromSuperview()
++                })
++            } else if isVoice {
++                let hostView = parentNode.view.window ?? chatNode.view
++                let hostFrame = parentNode.view.convertAcrossWindows(effectFrame, to: hostView)
++                let isIncoming = self.message.effectivelyIncoming(self.context.account.peerId)
++                let theme = self.presentationData.theme
++                let bubbleColors = isIncoming ? theme.chat.message.incoming : theme.chat.message.outgoing
++                let hasChroma: (UIColor) -> Bool = { color in
++                    var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
++                    return color.getHue(&h, saturation: &s, brightness: &b, alpha: &a) && s >= 0.20
++                }
++                let emberAccentColor: UIColor
++                if hasChroma(bubbleColors.accentControlColor) {
++                    emberAccentColor = bubbleColors.accentControlColor
++                } else if !isIncoming, let fill = bubbleColors.bubble.withWallpaper.fill.first, hasChroma(fill) {
++                    emberAccentColor = fill
++                } else if hasChroma(theme.list.itemAccentColor) {
++                    emberAccentColor = theme.list.itemAccentColor
++                } else {
++                    emberAccentColor = UIColor(red: 0.04, green: 0.48, blue: 1.0, alpha: 1.0)
++                }
++                if let emberView = VoiceEmberEffectView(
++                    frame: hostFrame,
++                    itemFrame: itemFrame,
++                    image: image,
++                    isDark: theme.overallDarkAppearance,
++                    accentColor: emberAccentColor
++                ) {
++                    // Sit above NavigationController.globalOverlayContainerParent (zPosition = 1000 in keyboardWindow).
++                    emberView.layer.zPosition = 2000.0
++                    hostView.addSubview(emberView)
++                } else {
++                    let dustEffectLayer = DustEffectLayer()
++                    dustEffectLayer.frame = effectFrame
++                    dustEffectLayer.zPosition = 10.0
++                    parentNode.layer.addSublayer(dustEffectLayer)
++                    dustEffectLayer.becameEmpty = { [weak dustEffectLayer] in
++                        dustEffectLayer?.removeFromSuperlayer()
++                    }
++                    dustEffectLayer.addItem(frame: itemFrame, image: image)
++                }
++            } else {
++                let dustEffectLayer = DustEffectLayer()
++                dustEffectLayer.frame = effectFrame
++                dustEffectLayer.zPosition = 10.0
++                parentNode.layer.addSublayer(dustEffectLayer)
++                dustEffectLayer.becameEmpty = { [weak dustEffectLayer] in
++                    dustEffectLayer?.removeFromSuperlayer()
++                }
++                dustEffectLayer.addItem(frame: itemFrame, image: image)
++            }
+             messageNodeCopy.removeFromSupernode()
+             contentNode.removeFromSupernode()
++            if isVoice {
++                let restoredHiddenNode = self.hiddenSourceContentNode
++                self.hiddenSourceContentNode = nil
++
++                var expiredItemNode: ChatMessageItemView?
++                chatNode.historyNode.forEachItemNode { itemNode in
++                    guard let itemNode = itemNode as? ChatMessageItemView, let item = itemNode.item else {
++                        return
++                    }
++                    if item.content.contains(where: { $0.0.id == self.message.id || $0.0.stableId == self.message.stableId }) {
++                        expiredItemNode = itemNode
++                    }
++                }
++                let revealNode: ASDisplayNode? = expiredItemNode ?? restoredHiddenNode
++                if let restoredHiddenNode, restoredHiddenNode !== revealNode {
++                    restoredHiddenNode.isHidden = false
++                }
++                if let revealNode {
++                    revealNode.isHidden = false
++                    revealNode.alpha = 1.0
++                    let reduceMotion = UIAccessibility.isReduceMotionEnabled
++                    let revealDelay: Double = reduceMotion ? 0.16 : 0.30
++                    // Fade in the expired capsule after the blur clears and final embers lift away.
++                    // Because delay > 0, Core Animation sets fillMode = .both, keeping opacity at 0.0 during the delay.
++                    revealNode.layer.animateAlpha(
++                        from: 0.0,
++                        to: 1.0,
++                        duration: reduceMotion ? 0.20 : 0.24,
++                        delay: revealDelay,
++                        timingFunction: CAMediaTimingFunctionName.easeOut.rawValue
++                    )
++                    if !reduceMotion {
++                        let chatView = chatNode.view
++                        let revealRectInChat = revealNode.view.convert(revealNode.bounds, to: chatView)
++                        let pushDistance = max(24.0, revealRectInChat.height)
++
++                        func animateUpwardPush(for node: ASDisplayNode) {
++                            guard let superview = node.view.superview else { return }
++                            let originInSuper = superview.convert(CGPoint.zero, from: chatView)
++                            let downInSuper = superview.convert(CGPoint(x: 0.0, y: pushDistance), from: chatView)
++                            let startOffset = CGPoint(
++                                x: downInSuper.x - originInSuper.x,
++                                y: downInSuper.y - originInSuper.y
++                            )
++                            // Additive spring with delay + fillMode = .both holds everything cleanly at the
++                            // pre-expired resting height while the blur clears, then pushes the expired capsule
++                            // and all messages + date headers above it upward together on the same vsync frame.
++                            node.layer.animatePosition(
++                                from: startOffset,
++                                to: .zero,
++                                duration: 0.5,
++                                delay: revealDelay,
++                                timingFunction: kCAMediaTimingFunctionSpring,
++                                additive: true
++                            )
++                        }
++
++                        animateUpwardPush(for: revealNode)
++                        chatNode.historyNode.forEachItemNode { itemNode in
++                            guard itemNode !== revealNode else { return }
++                            let rectInChat = itemNode.view.convert(itemNode.bounds, to: chatView)
++                            if rectInChat.midY < revealRectInChat.midY {
++                                animateUpwardPush(for: itemNode)
++                            }
++                        }
++                        chatNode.historyNode.forEachItemHeaderNode { headerNode in
++                            let rectInChat = headerNode.view.convert(headerNode.bounds, to: chatView)
++                            if rectInChat.midY < revealRectInChat.midY {
++                                animateUpwardPush(for: headerNode)
++                            }
++                        }
++                    }
++                }
++            } else if let restoredHiddenNode = self.hiddenSourceContentNode {
++                self.hiddenSourceContentNode = nil
++                restoredHiddenNode.isHidden = false
++            }
+             return nil
+         } else {
+             var result: ContextControllerPutBackViewInfo?
