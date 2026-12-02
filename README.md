@@ -10,7 +10,9 @@ want to follow my journey? 🔗 [find me on x](https://x.com/kaganin).
 
 ## view-once voice burn
 
-when a view-once voice message plays, its waveform burns right-to-left like a fuse toward the 🔥 flame icon. once playback finishes, a playful campfire flame sweeps upward through the bubble in metal, then `Expired voice message` rises cleanly from below and pushes the chat upward together.
+🔥 some secrets are meant to burn
+
+view-once voice notes already carry a fire icon, so why let them just fade out? now the waveform sparks like a lit fuse while it plays, and the whole bubble goes up in flames the second you finish listening.
 
 <img src="Media/view-once-voice-burn.gif" width="420" alt="view-once voice message burning upward in Telegram iOS">
 
