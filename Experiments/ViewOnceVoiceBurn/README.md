@@ -13,7 +13,7 @@ An in-app interaction and shader experiment built natively inside Telegram iOS. 
    - Preserves Telegram’s native right-to-left view-once fuse direction (burning back toward the 🔥 flame badge) while heating the advancing front (`white → orange → yellow`) and spawning playful rising droplets proportional to each bar’s height.
 2. **Bottom-up Metal flame dissolve (`VoiceEmberShaders.metal`, `VoiceEmberEffectView.swift`)**
    - Custom `CAMetalLayer` vertex/fragment shader draws an organic dancing campfire wave with a glowing ember seam and rising spark particles.
-   - Metal pipeline state is prewarmed (`VoiceEmberEffectView.prewarm()`) before playback completes and synchronized to Frame 0 of the bubble snapshot handoff — zero pre-ignition hitch and zero blank frames.
+   - Metal pipeline state is prewarmed (`VoiceEmberEffectView.prewarm()`) before playback completes and synchronized to Frame 0 of the bubble snapshot handoff, with zero pre-ignition hitch and zero blank frames.
    - Supports multiple burn origins (`.bottomUp` default, plus 4 corners and `.circleFireCenter`).
 3. **Synchronized expired reveal & spacing (`ChatMessageContextControllerContentSource.swift`, `ChatMessageActionBubbleContentNode.swift`, `ChatMessageBubbleItemNode.swift`)**
    - `Expired voice message` matches the vertical spacing between the `Today` date capsule and the first chat bubble, enters smoothly from below once the blur clears, and pushes messages + date headers above it upward together on a `0.5s` spring.
@@ -33,7 +33,7 @@ An in-app interaction and shader experiment built natively inside Telegram iOS. 
 
 ## Performance & Accessibility
 
-- **100% native:** Swift, Metal, UIKit, and CoreAnimation — zero third-party UI or animation libraries.
+- **100% native:** Swift, Metal, UIKit, and CoreAnimation, with zero third-party UI or animation libraries.
 - **Zero-hitch handoff:** Pipeline prewarm + Frame-0 snapshot alignment keeps the bubble locked in place at a steady 60 fps.
 - **Reduce Motion:** Checks `UIAccessibility.isReduceMotionEnabled` and degrades cleanly without custom ember particles or spring push.
 
@@ -41,7 +41,7 @@ An in-app interaction and shader experiment built natively inside Telegram iOS. 
 
 Tested against `TelegramMessenger/Telegram-iOS` tag `release-13.2` (`24638bc69b`):
 
-### Option A — Apply production feature patch directly
+### Option A: Apply production feature patch directly
 
 ```sh
 git clone --recursive https://github.com/TelegramMessenger/Telegram-iOS.git
@@ -50,7 +50,7 @@ git checkout 24638bc69b
 git apply /path/to/Patches/telegram-ios-feature.patch
 ```
 
-Optional — also apply the sanitized debug-only offline simulator chat harness (uses placeholder peer `"Alex"`, requires no Telegram login):
+Optional: also apply the sanitized debug-only offline simulator chat harness (uses placeholder peer `"Alex"`, requires no Telegram login):
 
 ```sh
 git apply /path/to/Patches/telegram-ios-offline-demo.patch
@@ -58,7 +58,7 @@ git apply /path/to/Patches/telegram-ios-offline-demo.patch
 
 Then build for iOS Simulator and launch with `--ember-demo --ember-dark --ember-clean-ui --ember-autoplay` (add `--ember-black-bg` for pure `#000000` solid chat wallpaper).
 
-### Option B — Clone the ready branch directly
+### Option B: Clone the ready branch directly
 
 ```sh
 git clone --recursive -b experiments/view-once-voice-burn https://github.com/kaganin/Telegram-iOS.git

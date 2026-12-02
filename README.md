@@ -2,7 +2,7 @@
 
 small interaction and motion experiments built natively inside [Telegram-iOS](https://github.com/TelegramMessenger/Telegram-iOS) with swift, uikit, core animation, and metal.
 
-these explore how existing telegram moments can feel more alive while staying native to the codebase — no third-party ui or animation frameworks.
+these explore how existing telegram moments can feel more alive while staying native to the codebase, with no third-party ui or animation frameworks.
 
 like it? 🌟 [leave a star on github](https://github.com/kaganin/telegram-experiments): it helps others discover these experiments.
 
